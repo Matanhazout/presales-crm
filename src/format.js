@@ -35,3 +35,6 @@ export function describeUpdate(u) {
 }
 
 export const nameFinder = (team) => (id) => (id ? team.find((t) => t.id === id)?.name ?? "—" : "לא משויך");
+
+/** Looks like a phone number (digits, spaces, dashes, brackets, optional +). */
+export const isPhone = (v) => /^[+\d][\d\s\-()]{6,}$/.test(v ?? "");

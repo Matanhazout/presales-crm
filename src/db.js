@@ -9,7 +9,7 @@ import {
   serverTimestamp, setDoc, updateDoc, where, writeBatch, deleteDoc,
 } from "firebase/firestore";
 import { FIREBASE_CONFIG, STATUSES, USE_EMULATOR } from "./config.js";
-import { statusList } from "./format.js";
+import { isPhone, statusList } from "./format.js";
 
 const app = initializeApp(USE_EMULATOR ? { apiKey: "demo-key", projectId: "demo-presales-crm", authDomain: "localhost" } : FIREBASE_CONFIG);
 export const auth = getAuth(app);
@@ -183,23 +183,29 @@ const showExtra = (v) => (v == null ? "—" : Array.isArray(v) ? v.join(", ") : 
 // ---------- extra bubbles ----------
 // customers/{id}.more = [{ label, value, name?, role? }]: boxes a user adds to one customer next to contact / phone / email
 // (another phone, another contact person…). Each is editable and removable.
+/** A bubble is a contact person (name, role, phone in `value`, email) or a free one (title + value). */
+export const kindOf = (x) => x.kind ?? (isPhone(x.value) || x.name || x.email ? "contact" : "free");
+
 export function moreOf(c) {
   if (Array.isArray(c?.more)) return c.more;
-  // customers saved with the short-lived contacts list: show its extra people / phones as bubbles
+  // customers saved with the short-lived contacts list: show its extra people / phones as contact bubbles
   const out = [];
   (c?.contacts ?? []).forEach((x, i) => {
-    const who = i > 0 ? { name: x.name ?? "", role: x.role ?? "" } : { name: "", role: "" };
-    (x.phones ?? []).slice(i === 0 ? 1 : 0).forEach((p) => out.push({ label: "טלפון", value: p, ...(i === 0 ? { name: x.name ?? "", role: x.role ?? "" } : who) }));
-    if (i > 0 && x.email) out.push({ label: "מייל", value: x.email, ...who });
-    if (i > 0 && x.name && !x.phones?.length && !x.email) out.push({ label: "איש קשר", value: x.name, role: x.role ?? "" });
+    const phones = (x.phones ?? []).slice(i === 0 ? 1 : 0);
+    if (i > 0) out.push({ kind: "contact", label: "טלפון", name: x.name ?? "", role: x.role ?? "", value: phones.shift() ?? "", email: x.email ?? "" });
+    phones.forEach((p) => out.push({ kind: "contact", label: "טלפון", name: x.name ?? "", role: x.role ?? "", value: p, email: "" }));
   });
   return out;
 }
 function cleanMore(list = []) {
   return list
-    .map((x) => ({ label: clean(x.label, 60) ?? "", value: clean(x.value, 300) ?? "", name: clean(x.name, 100) ?? "", role: clean(x.role, 60) ?? "" }))
-    .filter((x) => x.value)
-    .map((x) => ({ ...x, label: x.label || "פרט נוסף" }))
+    .map((x) => {
+      const kind = kindOf(x);
+      return kind === "contact"
+        ? { kind, label: "טלפון", value: clean(x.value, 30) ?? "", name: clean(x.name, 100) ?? "", role: clean(x.role, 60) ?? "", email: clean(x.email, 200) ?? "" }
+        : { kind, label: clean(x.label, 60) || "פרט נוסף", value: clean(x.value, 300) ?? "" };
+    })
+    .filter((x) => (x.kind === "contact" ? x.value || x.name || x.email : x.value))
     .slice(0, 30);
 }
 
@@ -264,16 +270,27 @@ function detailChanges(before, after, defs, ownerName) {
   for (const [k, label] of [["contact_name", "איש קשר"], ["contact_role", "תפקיד איש הקשר"], ["phone", "טלפון"], ["email", "מייל"]])
     if ((after[k] ?? null) !== (before[k] ?? null)) lines.push(`${label}: ${after[k] ?? "—"}`);
   // extra bubbles: report added / changed ones, and removed ones
-  const line = (x) => [x.value, [x.name, x.role].filter(Boolean).join(", ")].filter(Boolean).join(" – ");
-  const was = moreOf(before).map((x) => `${x.label}: ${line(x)}`);
-  const now = after.more.map((x) => `${x.label}: ${line(x)}`);
-  const left = [...was];
-  for (const v of now) {
-    const i = left.indexOf(v);
+  const line = (x) =>
+    kindOf(x) === "contact"
+      ? `איש קשר: ${[x.name || "ללא שם", x.role && `(${x.role})`, x.value, x.email].filter(Boolean).join(" · ")}`
+      : `${x.label}: ${x.value}`;
+  // who a bubble is (contact name, or free title) — an edit keeps it, so it reads as "updated"
+  const id = (x) => (kindOf(x) === "contact" ? `c:${x.name || x.value}` : `f:${x.label}`);
+  const left = moreOf(before).map((x) => ({ id: id(x), text: line(x) }));
+  const added = [];
+  for (const x of after.more) {
+    const i = left.findIndex((w) => w.text === line(x));
     if (i >= 0) left.splice(i, 1);
-    else lines.push(v);
+    else added.push({ id: id(x), text: line(x) });
   }
-  for (const v of left) lines.push(`הוסר – ${v}`);
+  for (const a of added) {
+    const i = left.findIndex((w) => w.id === a.id);
+    if (i >= 0) {
+      left.splice(i, 1);
+      lines.push(`עודכן – ${a.text}`);
+    } else lines.push(`נוסף – ${a.text}`);
+  }
+  for (const w of left) lines.push(`הוסר – ${w.text}`);
   for (const f of defs) {
     const a = cleanExtra(before.extra?.[f.id], f), b = after.extra[f.id] ?? null;
     if (JSON.stringify(a) !== JSON.stringify(b)) lines.push(`${f.label}: ${showExtra(b)}`);

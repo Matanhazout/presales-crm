@@ -3,7 +3,8 @@ import { createCustomer, moreOf, deleteCustomer, deleteUpdate, editUpdate, submi
 import { customerColor, describeUpdate, fmtDate, fmtDateTime, nameFinder, statusColor } from "../format.js";
 import { openCustomer } from "../App.jsx";
 import StatusSelect from "./StatusSelect.jsx";
-import { AnyFieldInput, CallList, MoreEditor, fieldDisplay, isPhone, smartValue } from "./CustomField.jsx";
+import { AnyFieldInput, fieldDisplay } from "./CustomField.jsx";
+import ContactsBlock from "./Contacts.jsx";
 
 const FIELDS = ["company", "owner", "contact_name", "contact_role", "phone", "email", "notes"];
 const toForm = (c) => ({
@@ -40,12 +41,6 @@ export default function CustomerCard({ id, data, me }) {
   if (!c) return <div className="empty"><p className="muted">הלקוח לא נמצא (אולי נמחק).</p></div>;
 
   const color = customerColor(c.id);
-  // everyone we talk to, in one bubble: the main contact, then every bubble that holds a phone number
-  const more = moreOf(c);
-  const people = [
-    ...(c.contact_name || c.phone ? [{ name: c.contact_name, role: c.contact_role, phone: c.phone }] : []),
-    ...more.filter((x) => isPhone(x.value)).map((x) => ({ name: x.name, role: x.role, phone: x.value })),
-  ];
 
   return (
     <div className="ccard">
@@ -70,12 +65,8 @@ export default function CustomerCard({ id, data, me }) {
           <DetailsForm data={data} me={me} customer={c} onDone={() => setEditing(false)} onCancel={() => setEditing(false)} />
         ) : (
           <>
+            <ContactsBlock c={c} data={data} me={me} toForm={toForm} />
             <dl className="facts">
-              <CallList people={people} />
-              <Fact label="מייל" value={c.email && <a dir="ltr" href={`mailto:${c.email}`}>{c.email}</a>} />
-              {more.filter((x) => !isPhone(x.value)).map((x, i) => (
-                <Fact key={i} label={x.label} value={<>{smartValue(x.value)}{(x.name || x.role) && <span className="who">{[x.name, x.role].filter(Boolean).join(" · ")}</span>}</>} />
-              ))}
               <Fact label="סוכן אחראי" value={nameOf(c.owner)} />
               {data.fields.map((f) => (
                 <Fact key={f.id} label={f.label} value={fieldDisplay(f, c.extra?.[f.id])} wide={f.type === "longtext"} />
@@ -278,13 +269,14 @@ function DetailsForm({ data, me, customer, onDone, onCancel }) {
             {assignable.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
           </select>
         </label>
-        <label>איש קשר<input value={form.contact_name} onChange={set("contact_name")} /></label>
-        <label>תפקיד איש הקשר<input placeholder="מנכ״ל, רכש, IT…" value={form.contact_role} onChange={set("contact_role")} /></label>
-        <label>טלפון<input dir="ltr" type="tel" inputMode="tel" value={form.phone} onChange={set("phone")} /></label>
-        <label>מייל<input dir="ltr" type="email" inputMode="email" value={form.email} onChange={set("email")} /></label>
-        <div className="full">
-          <MoreEditor value={form.more} onChange={(more) => setForm({ ...form, more })} />
-        </div>
+        {!customer && (
+          <>
+            <label>איש קשר<input value={form.contact_name} onChange={set("contact_name")} /></label>
+            <label>תפקיד איש הקשר<input placeholder="מנכ״ל, רכש, IT…" value={form.contact_role} onChange={set("contact_role")} /></label>
+            <label>טלפון<input dir="ltr" type="tel" inputMode="tel" value={form.phone} onChange={set("phone")} /></label>
+            <label>מייל<input dir="ltr" type="email" inputMode="email" value={form.email} onChange={set("email")} /></label>
+          </>
+        )}
         {data.fields.map((f) => (
           <label key={f.id} className={f.type === "longtext" ? "full" : ""}>{f.label}
             <AnyFieldInput def={f} value={form.extra[f.id]} onChange={(v) => setForm({ ...form, extra: { ...form.extra, [f.id]: v } })} />

@@ -14,7 +14,7 @@ export default function CustomerList({ data, me, selected }) {
     if (filter === "open" && isClosed(c.status)) return false;
     if (filter === "mine" && c.owner !== me.id) return false;
     if (data.statuses.some((s) => s.name === filter) && c.status !== filter) return false;
-    if (q && !`${c.company} ${c.contact_name ?? ""} ${c.phone ?? ""} ${moreOf(c).map((x) => x.value).join(" ")}`.toLowerCase().includes(q.toLowerCase())) return false;
+    if (q && !`${c.company} ${c.contact_name ?? ""} ${c.phone ?? ""} ${c.email ?? ""} ${moreOf(c).map((x) => `${x.value} ${x.name ?? ""} ${x.email ?? ""}`).join(" ")}`.toLowerCase().includes(q.toLowerCase())) return false;
     return true;
   });
 

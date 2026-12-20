@@ -1,4 +1,4 @@
-import { fmtDate } from "../format.js";
+import { fmtDate, isPhone } from "../format.js";
 
 /** Input for one custom field, by its type. */
 export function FieldInput({ def, value, onChange }) {
@@ -77,8 +77,6 @@ export function fieldDisplay(def, v) {
   }
 }
 
-export const isPhone = (v) => /^[+\d][\d\s\-()]{6,}$/.test(v ?? "");
-
 /** Link for a free-text value: phone → call, email → mail, address → open. */
 export function smartValue(v) {
   if (isPhone(v)) return <a dir="ltr" href={`tel:${v.replace(/[^\d+]/g, "")}`}>{v}</a>;
@@ -87,54 +85,3 @@ export function smartValue(v) {
   return v;
 }
 
-/** Edit a customer's extra bubbles: a title and a value each, add / remove freely. */
-export function MoreEditor({ value, onChange }) {
-  const set = (i, patch) => onChange(value.map((x, j) => (j === i ? { ...x, ...patch } : x)));
-  return (
-    <div className="more-edit">
-      {value.map((x, i) => (
-        <div key={i} className="more-row">
-          <input className="more-label" placeholder="כותרת (טלפון, מייל…)" value={x.label} onChange={(e) => set(i, { label: e.target.value })} />
-          <input className="more-value" placeholder="מספר / ערך" value={x.value} onChange={(e) => set(i, { value: e.target.value })} />
-          <button type="button" className="link danger" title="הסר" onClick={() => onChange(value.filter((_, j) => j !== i))}>✕</button>
-          <input className="more-name" placeholder="שם" value={x.name ?? ""} onChange={(e) => set(i, { name: e.target.value })} />
-          <input className="more-role" placeholder="תפקיד" value={x.role ?? ""} onChange={(e) => set(i, { role: e.target.value })} />
-        </div>
-      ))}
-      <button type="button" className="btn small" onClick={() => onChange([...value, { label: "טלפון", value: "", name: "", role: "" }])}>+ הוסף בועה</button>
-    </div>
-  );
-}
-
-/** One bubble with every person we talk to: name, job title and phone. Tapping a row calls. */
-export function CallList({ people }) {
-  return (
-    <div className="fact wide call-box">
-      <dt>אנשי קשר {people.some((p) => p.phone) && <span className="muted">· לחצו להתקשרות</span>}</dt>
-      <dd>
-        {people.length ? (
-          <ul className="call-list">
-            {people.map((p, i) => {
-              const inner = (
-                <>
-                  <span className="call-who">
-                    <strong>{p.name || "ללא שם"}</strong>
-                    {p.role && <span className="muted"> · {p.role}</span>}
-                  </span>
-                  {p.phone && <span className="call-num" dir="ltr">📞 {p.phone}</span>}
-                </>
-              );
-              return (
-                <li key={i}>
-                  {p.phone ? <a className="call-row" href={`tel:${p.phone.replace(/[^\d+]/g, "")}`}>{inner}</a> : <div className="call-row">{inner}</div>}
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <span className="muted">—</span>
-        )}
-      </dd>
-    </div>
-  );
-}
