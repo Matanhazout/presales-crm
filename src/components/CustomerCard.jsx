@@ -39,7 +39,7 @@ export default function CustomerCard({ id, data, me }) {
 
   return (
     <div className="ccard">
-      <div className="card-back"><button className="link" onClick={() => openCustomer(null)}>→ כל הלקוחות</button></div>
+      <div className="card-back"><button className="link" onClick={() => openCustomer(null)}>→ חזרה ללקוחות</button></div>
 
       {/* 1. customer details */}
       <section className="block details-block" style={{ borderTopColor: color }}>

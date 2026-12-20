@@ -70,7 +70,8 @@ function Shell({ me }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [statuses, setStatuses] = useState(STATUSES);
   // phone only: which pane is showing (the bottom tab bar)
-  const [tab, setTab] = useState(selected ? "card" : "list");
+  // "customers" shows the list, or the open customer's card (with a back button)
+  const [tab, setTab] = useState("customers");
   const [unread, setUnread] = useState(0);
   const first = useRef(true);
 
@@ -122,14 +123,15 @@ function Shell({ me }) {
   // On a wide screen, show the most recently updated customer instead of an empty middle.
   const wide = typeof matchMedia !== "undefined" && matchMedia("(min-width: 1001px)").matches;
   const shown = selected ?? (wide ? data.customers[0]?.id ?? null : null);
-  // On a phone: picking a customer opens the card tab; going back opens the list.
+  // On a phone: picking a customer (from the list or the updates board) opens its card inside "customers".
   useEffect(() => {
-    setTab(selected ? "card" : "list");
+    if (selected) setTab("customers");
     document.querySelector(".pane-card")?.scrollTo(0, 0);
   }, [selected]);
   const go = (t) => {
     if (t === "feed") setUnread(0);
-    if (t === "card" && !shown) return;
+    // tapping "customers" while a card is open goes back to the list
+    if (t === "customers" && tab === "customers" && selected) openCustomer(null);
     setTab(t);
   };
   const pending = me.role === "admin" ? team.filter((u) => u.role === "pending").length : 0;
@@ -147,7 +149,7 @@ function Shell({ me }) {
       {!customers ? (
         <p className="center muted">טוען…</p>
       ) : (
-        <div className="panes" data-tab={tab}>
+        <div className="panes" data-tab={tab} data-open={selected ? "card" : "list"}>
           <aside className="pane pane-list">
             <CustomerList data={data} me={me} selected={shown} />
           </aside>
@@ -175,8 +177,7 @@ function Shell({ me }) {
       )}
 
       <nav className="tabbar">
-        <button className={tab === "list" ? "on" : ""} onClick={() => go("list")}><span>👥</span>לקוחות</button>
-        <button className={tab === "card" ? "on" : ""} onClick={() => go("card")} disabled={!shown}><span>📇</span>כרטיס</button>
+        <button className={tab === "customers" ? "on" : ""} onClick={() => go("customers")}><span>👥</span>לקוחות</button>
         <button className={tab === "feed" ? "on" : ""} onClick={() => go("feed")}>
           <span>🔔</span>עדכונים{unread > 0 && <i className="badge">{unread}</i>}
         </button>
