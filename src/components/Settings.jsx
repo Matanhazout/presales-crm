@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { setName, setRole } from "../db.js";
+import { logout, setName, setRole } from "../db.js";
 import { fmtDate } from "../format.js";
 
 const ROLE_LABEL = { admin: "מנהל", agent: "סוכן", pending: "ממתין לאישור", disabled: "חסום" };
 
-export default function Users({ data, me }) {
+/** Bottom drawer: my profile, notifications, logout, and (for admins) user management. */
+export default function Settings({ data, me }) {
   const isAdmin = me.role === "admin";
   const [msg, setMsg] = useState(null);
 
@@ -22,7 +23,13 @@ export default function Users({ data, me }) {
   const others = data.team.filter((u) => u.role !== "pending");
 
   return (
-    <div className="stack narrow">
+    <div className="settings-grid">
+      <div className="stack">
+        <MyName me={me} />
+        <Notifications />
+        <button className="btn" onClick={logout}>יציאה מהמערכת</button>
+      </div>
+      <div className="stack">
       {isAdmin && pending.length > 0 && (
         <section className="card highlight">
           <h3>ממתינים לאישור ({pending.length})</h3>
@@ -40,7 +47,7 @@ export default function Users({ data, me }) {
       )}
 
       <section className="card">
-        <h2>{isAdmin ? "משתמשים" : "צוות"}</h2>
+        <h3>{isAdmin ? "משתמשים" : "צוות"}</h3>
         <div className="table-wrap">
           <table>
             <thead><tr><th>שם</th><th>מייל</th><th>תפקיד</th><th>לקוחות פתוחים</th>{isAdmin && <th />}</tr></thead>
@@ -74,9 +81,24 @@ export default function Users({ data, me }) {
         {msg && <p className="muted">{msg}</p>}
         {!isAdmin && <p className="muted small">משתמשים חדשים נרשמים בעצמם בדף הכניסה, ומנהל מאשר אותם.</p>}
       </section>
-
-      <MyName me={me} />
+      </div>
     </div>
+  );
+}
+
+function Notifications() {
+  const supported = "Notification" in window;
+  const [perm, setPerm] = useState(supported ? Notification.permission : "unsupported");
+  return (
+    <section className="card">
+      <h3>התראות</h3>
+      {perm === "granted" && <p className="muted small">✓ התראות דפדפן פעילות: תקבלו התראה על עדכונים של אחרים כשהאתר פתוח ברקע.</p>}
+      {perm === "default" && (
+        <button className="btn small" onClick={async () => setPerm(await Notification.requestPermission())}>הפעל התראות בדפדפן</button>
+      )}
+      {perm === "denied" && <p className="muted small">ההתראות חסומות בדפדפן. אפשר לאפשר אותן בהגדרות האתר (סמל המנעול בשורת הכתובת).</p>}
+      {perm === "unsupported" && <p className="muted small">הדפדפן הזה לא תומך בהתראות.</p>}
+    </section>
   );
 }
 

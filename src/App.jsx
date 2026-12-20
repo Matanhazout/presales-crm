@@ -2,23 +2,26 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { logout, watchAuth, watchCustomers, watchProfile, watchUpdates, watchUsers } from "./db.js";
 import { describeUpdate } from "./format.js";
 import Login from "./pages/Login.jsx";
-import Board from "./pages/Board.jsx";
-import Customers from "./pages/Customers.jsx";
-import CustomerPage from "./pages/CustomerPage.jsx";
-import Updates from "./pages/Updates.jsx";
-import Users from "./pages/Users.jsx";
+import CustomerList from "./components/CustomerList.jsx";
+import CustomerCard from "./components/CustomerCard.jsx";
+import UpdatesPanel from "./components/UpdatesPanel.jsx";
+import Settings from "./components/Settings.jsx";
 
-// Tiny hash router (works on GitHub Pages): #/board, #/customers, #/customers/<id>, #/updates, #/users
-function useRoute() {
-  const read = () => (location.hash.slice(1) || "/board").split("/").filter(Boolean);
-  const [route, setRoute] = useState(read);
+// Selected customer lives in the URL hash: #/c/<id> or #/new
+function useSelection() {
+  const read = () => {
+    const [, kind, id] = location.hash.split("/");
+    return kind === "new" ? "new" : kind === "c" ? id : null;
+  };
+  const [sel, setSel] = useState(read);
   useEffect(() => {
-    const on = () => setRoute(read());
+    const on = () => setSel(read());
     addEventListener("hashchange", on);
     return () => removeEventListener("hashchange", on);
   }, []);
-  return route;
+  return sel;
 }
+export const openCustomer = (id) => (location.hash = id === "new" ? "/new" : id ? `/c/${id}` : "/");
 
 export default function App() {
   const [authUser, setAuthUser] = useState(undefined); // undefined = checking
@@ -30,7 +33,6 @@ export default function App() {
       setProfile(authUser === null ? null : undefined);
       return;
     }
-    // The profile doc is written right after sign-up, so it may arrive a moment later.
     return watchProfile(authUser.uid, (p) => setProfile(p), () => setProfile(null));
   }, [authUser]);
 
@@ -57,27 +59,26 @@ function Waiting({ title, text }) {
 }
 
 function Shell({ me }) {
-  const route = useRoute();
+  const selected = useSelection();
   const [customers, setCustomers] = useState(null);
   const [updates, setUpdates] = useState([]);
   const [team, setTeam] = useState([]);
   const [error, setError] = useState(null);
   const [toasts, setToasts] = useState([]);
-  const [unread, setUnread] = useState(0);
-  const [notifyPerm, setNotifyPerm] = useState(() => ("Notification" in window ? Notification.permission : "unsupported"));
+  const [fresh, setFresh] = useState(() => new Set()); // update ids that arrived live (highlighted)
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const first = useRef(true);
 
   const announce = useCallback((u) => {
     const title = `${u.company} · ${u.by_name}`;
     const body = describeUpdate(u);
     setToasts((t) => [...t, { id: u.id, title, body, customerId: u.customer_id }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== u.id)), 8000);
-    setUnread((n) => n + 1);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== u.id)), 6000);
     if ("Notification" in window && Notification.permission === "granted" && document.visibilityState !== "visible") {
       const n = new Notification(title, { body, tag: `c${u.customer_id}`, lang: "he", dir: "rtl" });
       n.onclick = () => {
         focus();
-        location.hash = `/customers/${u.customer_id}`;
+        openCustomer(u.customer_id);
       };
     }
   }, []);
@@ -97,67 +98,80 @@ function Shell({ me }) {
         for (const ch of snap.docChanges())
           if (ch.type === "added" && !ch.doc.metadata.hasPendingWrites) {
             const u = list.find((x) => x.id === ch.doc.id);
-            if (u && u.by !== me.id) announce(u);
+            if (u && u.by !== me.id) {
+              announce(u);
+              setFresh((s) => new Set(s).add(u.id));
+            }
           }
       }, onErr),
     ];
     return () => offs.forEach((off) => off());
   }, [announce, me.id]);
 
-  const page = route[0];
+  const data = { customers: customers ?? [], updates, team };
+  // On a wide screen, show the most recently updated customer instead of an empty middle.
+  const wide = typeof matchMedia !== "undefined" && matchMedia("(min-width: 1001px)").matches;
+  const shown = selected ?? (wide ? data.customers[0]?.id ?? null : null);
+  // On a phone the panes are stacked: jump to the card when a customer is picked.
   useEffect(() => {
-    if (page === "updates") setUnread(0);
-  }, [page, updates]);
-
-  const data = { customers, updates, team };
-  const props = { data, me };
-  let content;
-  if (!customers) content = <p className="muted">טוען…</p>;
-  else if (page === "customers" && route[1]) content = <CustomerPage key={route[1]} id={route[1]} {...props} />;
-  else if (page === "customers") content = <Customers {...props} />;
-  else if (page === "updates") content = <Updates {...props} />;
-  else if (page === "users") content = <Users {...props} />;
-  else content = <Board {...props} />;
-
-  const pending = team.filter((u) => u.role === "pending").length;
+    if (selected && !wide) document.querySelector(".pane-card")?.scrollIntoView({ behavior: "smooth" });
+  }, [selected, wide]);
+  const pending = me.role === "admin" ? team.filter((u) => u.role === "pending").length : 0;
 
   return (
-    <>
+    <div className="app">
       <header className="topbar">
-        <a href="#/board" className="brand">Presales CRM</a>
-        <nav>
-          <a href="#/board" className={!page || page === "board" ? "active" : ""}>לוח</a>
-          <a href="#/customers" className={page === "customers" ? "active" : ""}>לקוחות</a>
-          <a href="#/updates" className={page === "updates" ? "active" : ""}>
-            עדכונים {unread > 0 && <span className="badge">{unread}</span>}
-          </a>
-          <a href="#/users" className={page === "users" ? "active" : ""}>
-            {me.role === "admin" ? "משתמשים" : "צוות"}
-            {me.role === "admin" && pending > 0 && <span className="badge">{pending}</span>}
-          </a>
-        </nav>
+        <span className="brand">Presales CRM</span>
         <div className="spacer" />
-        {notifyPerm === "default" && (
-          <button className="btn small" onClick={async () => setNotifyPerm(await Notification.requestPermission())}>
-            🔔 הפעל התראות
-          </button>
-        )}
-        <span className="muted small hide-sm">{me.name}</span>
-        <button className="link" onClick={logout}>יציאה</button>
+        <span className="muted small">{me.name}</span>
       </header>
 
       {error && <div className="banner warn">שגיאה: {error}</div>}
 
-      <main className="container">{content}</main>
+      {!customers ? (
+        <p className="center muted">טוען…</p>
+      ) : (
+        <div className="panes">
+          <aside className="pane pane-list">
+            <CustomerList data={data} me={me} selected={shown} />
+          </aside>
+          <main className="pane pane-card">
+            {shown ? (
+              <CustomerCard key={shown} id={shown} data={data} me={me} />
+            ) : (
+              <div className="empty">
+                <h2>בחרו לקוח מהרשימה</h2>
+                <p className="muted">או פתחו לקוח חדש</p>
+                <button className="btn primary" onClick={() => openCustomer("new")}>+ לקוח חדש</button>
+              </div>
+            )}
+          </main>
+          <aside className="pane pane-feed">
+            <UpdatesPanel data={data} selected={shown} fresh={fresh} />
+          </aside>
+        </div>
+      )}
+
+      <footer className={`settings-bar ${settingsOpen ? "open" : ""}`}>
+        <button className="settings-toggle" onClick={() => setSettingsOpen((o) => !o)}>
+          ⚙ הגדרות {pending > 0 && <span className="badge">{pending} ממתינים לאישור</span>}
+          <span className="chev">{settingsOpen ? "▾" : "▴"}</span>
+        </button>
+        {settingsOpen && (
+          <div className="settings-body">
+            <Settings data={data} me={me} />
+          </div>
+        )}
+      </footer>
 
       <div className="toasts">
         {toasts.map((t) => (
-          <a key={t.id} className="toast" href={`#/customers/${t.customerId}`}>
+          <button key={t.id} className="toast" onClick={() => openCustomer(t.customerId)}>
             <strong>{t.title}</strong>
             <span>{t.body}</span>
-          </a>
+          </button>
         ))}
       </div>
-    </>
+    </div>
   );
 }
