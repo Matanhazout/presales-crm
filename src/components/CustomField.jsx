@@ -92,12 +92,14 @@ export function MoreEditor({ value, onChange }) {
     <div className="more-edit">
       {value.map((x, i) => (
         <div key={i} className="more-row">
-          <input className="more-label" placeholder="כותרת (טלפון נוסף, איש קשר נוסף…)" value={x.label} onChange={(e) => set(i, { label: e.target.value })} />
-          <input placeholder="ערך" value={x.value} onChange={(e) => set(i, { value: e.target.value })} />
+          <input className="more-label" placeholder="כותרת (טלפון, מייל…)" value={x.label} onChange={(e) => set(i, { label: e.target.value })} />
+          <input className="more-value" placeholder="מספר / ערך" value={x.value} onChange={(e) => set(i, { value: e.target.value })} />
           <button type="button" className="link danger" title="הסר" onClick={() => onChange(value.filter((_, j) => j !== i))}>✕</button>
+          <input className="more-name" placeholder="שם" value={x.name ?? ""} onChange={(e) => set(i, { name: e.target.value })} />
+          <input className="more-role" placeholder="תפקיד" value={x.role ?? ""} onChange={(e) => set(i, { role: e.target.value })} />
         </div>
       ))}
-      <button type="button" className="btn small" onClick={() => onChange([...value, { label: "", value: "" }])}>+ הוסף בועה</button>
+      <button type="button" className="btn small" onClick={() => onChange([...value, { label: "טלפון", value: "", name: "", role: "" }])}>+ הוסף בועה</button>
     </div>
   );
 }

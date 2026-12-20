@@ -99,9 +99,9 @@ service cloud.firestore {
     // ---------- customers ----------
     function validCustomer(d) {
       return d.keys().hasOnly(['company', 'contact_name', 'phone', 'email', 'value', 'next_step', 'next_step_date',
-                               'notes', 'status', 'owner', 'created_by', 'created_at', 'updated_at', 'status_changed_at', 'extra', 'contacts', 'more'])
+                               'notes', 'status', 'owner', 'created_by', 'created_at', 'updated_at', 'status_changed_at', 'extra', 'contacts', 'more', 'contact_role'])
         && str(d.company, 200) && d.company.size() > 0
-        && optStr(d.get('contact_name', null), 100) && optStr(d.get('phone', null), 30) && optStr(d.get('email', null), 200)
+        && optStr(d.get('contact_name', null), 100) && optStr(d.get('contact_role', null), 60) && optStr(d.get('phone', null), 30) && optStr(d.get('email', null), 200)
         && (d.get('value', null) == null || d.get('value', null) is number)
         && optStr(d.get('next_step', null), 300) && optStr(d.get('next_step_date', null), 10) && optStr(d.get('notes', null), 5000)
         && str(d.status, 50) && optStr(d.get('owner', null), 128)

@@ -181,22 +181,23 @@ export function cleanExtra(v, def) {
 const showExtra = (v) => (v == null ? "—" : Array.isArray(v) ? v.join(", ") : v);
 
 // ---------- extra bubbles ----------
-// customers/{id}.more = [{ label, value }]: boxes a user adds to one customer next to contact / phone / email
+// customers/{id}.more = [{ label, value, name?, role? }]: boxes a user adds to one customer next to contact / phone / email
 // (another phone, another contact person…). Each is editable and removable.
 export function moreOf(c) {
   if (Array.isArray(c?.more)) return c.more;
   // customers saved with the short-lived contacts list: show its extra people / phones as bubbles
   const out = [];
   (c?.contacts ?? []).forEach((x, i) => {
-    if (i > 0 && x.name) out.push({ label: x.role ? `איש קשר (${x.role})` : "איש קשר נוסף", value: x.name });
-    (x.phones ?? []).slice(i === 0 ? 1 : 0).forEach((p) => out.push({ label: x.name ? `טלפון – ${x.name}` : "טלפון נוסף", value: p }));
-    if (i > 0 && x.email) out.push({ label: x.name ? `מייל – ${x.name}` : "מייל נוסף", value: x.email });
+    const who = i > 0 ? { name: x.name ?? "", role: x.role ?? "" } : { name: "", role: "" };
+    (x.phones ?? []).slice(i === 0 ? 1 : 0).forEach((p) => out.push({ label: "טלפון", value: p, ...(i === 0 ? { name: x.name ?? "", role: x.role ?? "" } : who) }));
+    if (i > 0 && x.email) out.push({ label: "מייל", value: x.email, ...who });
+    if (i > 0 && x.name && !x.phones?.length && !x.email) out.push({ label: "איש קשר", value: x.name, role: x.role ?? "" });
   });
   return out;
 }
 function cleanMore(list = []) {
   return list
-    .map((x) => ({ label: clean(x.label, 60) ?? "", value: clean(x.value, 300) ?? "" }))
+    .map((x) => ({ label: clean(x.label, 60) ?? "", value: clean(x.value, 300) ?? "", name: clean(x.name, 100) ?? "", role: clean(x.role, 60) ?? "" }))
     .filter((x) => x.value)
     .map((x) => ({ ...x, label: x.label || "פרט נוסף" }))
     .slice(0, 30);
@@ -212,6 +213,7 @@ function customerFields(form, defs = []) {
   return {
     company: clean(form.company, 200) ?? "",
     contact_name: clean(form.contact_name, 100),
+    contact_role: clean(form.contact_role, 60),
     phone: clean(form.phone, 30),
     email: clean(form.email, 200),
     more: cleanMore(form.more),
@@ -259,13 +261,19 @@ function detailChanges(before, after, defs, ownerName) {
   const lines = [];
   if (after.company !== before.company) lines.push(`שם חברה: ${after.company}`);
   if ((after.owner ?? null) !== (before.owner ?? null)) lines.push(`סוכן: ${ownerName(after.owner)}`);
-  for (const [k, label] of [["contact_name", "איש קשר"], ["phone", "טלפון"], ["email", "מייל"]])
+  for (const [k, label] of [["contact_name", "איש קשר"], ["contact_role", "תפקיד איש הקשר"], ["phone", "טלפון"], ["email", "מייל"]])
     if ((after[k] ?? null) !== (before[k] ?? null)) lines.push(`${label}: ${after[k] ?? "—"}`);
-  // extra bubbles, matched by title
-  const was = new Map(moreOf(before).map((x) => [x.label, x.value]));
-  const now = new Map(after.more.map((x) => [x.label, x.value]));
-  for (const [k, v] of now) if (was.get(k) !== v) lines.push(`${k}: ${v}`);
-  for (const k of was.keys()) if (!now.has(k)) lines.push(`${k}: הוסר`);
+  // extra bubbles: report added / changed ones, and removed ones
+  const line = (x) => [x.value, [x.name, x.role].filter(Boolean).join(", ")].filter(Boolean).join(" – ");
+  const was = moreOf(before).map((x) => `${x.label}: ${line(x)}`);
+  const now = after.more.map((x) => `${x.label}: ${line(x)}`);
+  const left = [...was];
+  for (const v of now) {
+    const i = left.indexOf(v);
+    if (i >= 0) left.splice(i, 1);
+    else lines.push(v);
+  }
+  for (const v of left) lines.push(`הוסר – ${v}`);
   for (const f of defs) {
     const a = cleanExtra(before.extra?.[f.id], f), b = after.extra[f.id] ?? null;
     if (JSON.stringify(a) !== JSON.stringify(b)) lines.push(`${f.label}: ${showExtra(b)}`);

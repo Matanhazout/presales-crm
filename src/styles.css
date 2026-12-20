@@ -376,3 +376,9 @@ dl.facts { margin: 14px 0 12px; display: grid; grid-template-columns: repeat(aut
 .more-row input { margin: 0; flex: 2; min-width: 0; }
 .more-row .more-label { flex: 1.3; }
 .more-edit > .btn { align-self: flex-start; }
+
+/* bubble: value + who (name · role) */
+.fact .who { display: block; font-size: 0.8rem; color: var(--muted); font-weight: 400; margin-top: 1px; }
+.more-row { display: grid; grid-template-columns: 1fr 1.6fr auto; gap: 4px 6px; padding: 6px; border: 1px solid var(--border); border-radius: 10px; background: #fafbfe; }
+.more-row .more-name { grid-column: 1 / 2; }
+.more-row .more-role { grid-column: 2 / 4; }

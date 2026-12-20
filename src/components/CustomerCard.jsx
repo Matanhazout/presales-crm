@@ -5,7 +5,7 @@ import { openCustomer } from "../App.jsx";
 import StatusSelect from "./StatusSelect.jsx";
 import { AnyFieldInput, MoreEditor, fieldDisplay, smartValue } from "./CustomField.jsx";
 
-const FIELDS = ["company", "owner", "contact_name", "phone", "email", "notes"];
+const FIELDS = ["company", "owner", "contact_name", "contact_role", "phone", "email", "notes"];
 const toForm = (c) => ({
   ...Object.fromEntries(FIELDS.map((k) => [k, c?.[k] == null ? "" : String(c[k])])),
   more: moreOf(c).map((x) => ({ ...x })),
@@ -65,10 +65,12 @@ export default function CustomerCard({ id, data, me }) {
         ) : (
           <>
             <dl className="facts">
-              <Fact label="איש קשר" value={c.contact_name} />
+              <Fact label="איש קשר" value={c.contact_name && <>{c.contact_name}{c.contact_role && <span className="who">{c.contact_role}</span>}</>} />
               <Fact label="טלפון" value={c.phone && <a dir="ltr" href={`tel:${c.phone}`}>{c.phone}</a>} />
               <Fact label="מייל" value={c.email && <a dir="ltr" href={`mailto:${c.email}`}>{c.email}</a>} />
-              {moreOf(c).map((x, i) => <Fact key={i} label={x.label} value={smartValue(x.value)} />)}
+              {moreOf(c).map((x, i) => (
+                <Fact key={i} label={x.label} value={<>{smartValue(x.value)}{(x.name || x.role) && <span className="who">{[x.name, x.role].filter(Boolean).join(" · ")}</span>}</>} />
+              ))}
               <Fact label="סוכן אחראי" value={nameOf(c.owner)} />
               {data.fields.map((f) => (
                 <Fact key={f.id} label={f.label} value={fieldDisplay(f, c.extra?.[f.id])} wide={f.type === "longtext"} />
@@ -273,6 +275,7 @@ function DetailsForm({ data, me, customer, onDone, onCancel }) {
           </select>
         </label>
         <label>איש קשר<input value={form.contact_name} onChange={set("contact_name")} /></label>
+        <label>תפקיד איש הקשר<input placeholder="מנכ״ל, רכש, IT…" value={form.contact_role} onChange={set("contact_role")} /></label>
         <label>טלפון<input dir="ltr" type="tel" inputMode="tel" value={form.phone} onChange={set("phone")} /></label>
         <label>מייל<input dir="ltr" type="email" inputMode="email" value={form.email} onChange={set("email")} /></label>
         <div className="full">
