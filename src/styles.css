@@ -382,3 +382,10 @@ dl.facts { margin: 14px 0 12px; display: grid; grid-template-columns: repeat(aut
 .more-row { display: grid; grid-template-columns: 1fr 1.6fr auto; gap: 4px 6px; padding: 6px; border: 1px solid var(--border); border-radius: 10px; background: #fafbfe; }
 .more-row .more-name { grid-column: 1 / 2; }
 .more-row .more-role { grid-column: 2 / 4; }
+
+/* one contacts bubble: tap a row to call */
+.call-list { list-style: none; padding: 0; margin: 2px 0 0; display: flex; flex-direction: column; gap: 4px; }
+.call-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px; background: #f3f4fb; color: var(--text); text-decoration: none; flex-wrap: wrap; }
+a.call-row:hover, a.call-row:active { background: #e6e8fb; }
+.call-who { font-weight: 400; }
+.call-num { color: var(--primary, #4f46e5); font-weight: 600; white-space: nowrap; }

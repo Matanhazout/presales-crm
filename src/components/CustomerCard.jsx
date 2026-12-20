@@ -3,7 +3,7 @@ import { createCustomer, moreOf, deleteCustomer, deleteUpdate, editUpdate, submi
 import { customerColor, describeUpdate, fmtDate, fmtDateTime, nameFinder, statusColor } from "../format.js";
 import { openCustomer } from "../App.jsx";
 import StatusSelect from "./StatusSelect.jsx";
-import { AnyFieldInput, MoreEditor, fieldDisplay, smartValue } from "./CustomField.jsx";
+import { AnyFieldInput, CallList, MoreEditor, fieldDisplay, isPhone, smartValue } from "./CustomField.jsx";
 
 const FIELDS = ["company", "owner", "contact_name", "contact_role", "phone", "email", "notes"];
 const toForm = (c) => ({
@@ -40,6 +40,12 @@ export default function CustomerCard({ id, data, me }) {
   if (!c) return <div className="empty"><p className="muted">הלקוח לא נמצא (אולי נמחק).</p></div>;
 
   const color = customerColor(c.id);
+  // everyone we talk to, in one bubble: the main contact, then every bubble that holds a phone number
+  const more = moreOf(c);
+  const people = [
+    ...(c.contact_name || c.phone ? [{ name: c.contact_name, role: c.contact_role, phone: c.phone }] : []),
+    ...more.filter((x) => isPhone(x.value)).map((x) => ({ name: x.name, role: x.role, phone: x.value })),
+  ];
 
   return (
     <div className="ccard">
@@ -65,10 +71,9 @@ export default function CustomerCard({ id, data, me }) {
         ) : (
           <>
             <dl className="facts">
-              <Fact label="איש קשר" value={c.contact_name && <>{c.contact_name}{c.contact_role && <span className="who">{c.contact_role}</span>}</>} />
-              <Fact label="טלפון" value={c.phone && <a dir="ltr" href={`tel:${c.phone}`}>{c.phone}</a>} />
+              <CallList people={people} />
               <Fact label="מייל" value={c.email && <a dir="ltr" href={`mailto:${c.email}`}>{c.email}</a>} />
-              {moreOf(c).map((x, i) => (
+              {more.filter((x) => !isPhone(x.value)).map((x, i) => (
                 <Fact key={i} label={x.label} value={<>{smartValue(x.value)}{(x.name || x.role) && <span className="who">{[x.name, x.role].filter(Boolean).join(" · ")}</span>}</>} />
               ))}
               <Fact label="סוכן אחראי" value={nameOf(c.owner)} />
@@ -79,7 +84,6 @@ export default function CustomerCard({ id, data, me }) {
             </dl>
             <div className="row">
               <button className="btn small" onClick={() => setEditing(true)}>✎ עריכת פרטים</button>
-              {c.phone && <a className="btn small hide-lg" href={`tel:${c.phone}`}>📞 התקשר</a>}
             </div>
           </>
         )}

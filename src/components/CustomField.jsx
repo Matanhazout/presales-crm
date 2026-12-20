@@ -77,9 +77,11 @@ export function fieldDisplay(def, v) {
   }
 }
 
+export const isPhone = (v) => /^[+\d][\d\s\-()]{6,}$/.test(v ?? "");
+
 /** Link for a free-text value: phone → call, email → mail, address → open. */
 export function smartValue(v) {
-  if (/^[+\d][\d\s\-()]{6,}$/.test(v)) return <a dir="ltr" href={`tel:${v.replace(/[^\d+]/g, "")}`}>{v}</a>;
+  if (isPhone(v)) return <a dir="ltr" href={`tel:${v.replace(/[^\d+]/g, "")}`}>{v}</a>;
   if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return <a dir="ltr" href={`mailto:${v}`}>{v}</a>;
   if (/^(https?:\/\/|www\.)\S+$/i.test(v)) return <a dir="ltr" href={/^https?:/i.test(v) ? v : `https://${v}`} target="_blank" rel="noreferrer">{v}</a>;
   return v;
@@ -100,6 +102,39 @@ export function MoreEditor({ value, onChange }) {
         </div>
       ))}
       <button type="button" className="btn small" onClick={() => onChange([...value, { label: "טלפון", value: "", name: "", role: "" }])}>+ הוסף בועה</button>
+    </div>
+  );
+}
+
+/** One bubble with every person we talk to: name, job title and phone. Tapping a row calls. */
+export function CallList({ people }) {
+  return (
+    <div className="fact wide call-box">
+      <dt>אנשי קשר {people.some((p) => p.phone) && <span className="muted">· לחצו להתקשרות</span>}</dt>
+      <dd>
+        {people.length ? (
+          <ul className="call-list">
+            {people.map((p, i) => {
+              const inner = (
+                <>
+                  <span className="call-who">
+                    <strong>{p.name || "ללא שם"}</strong>
+                    {p.role && <span className="muted"> · {p.role}</span>}
+                  </span>
+                  {p.phone && <span className="call-num" dir="ltr">📞 {p.phone}</span>}
+                </>
+              );
+              return (
+                <li key={i}>
+                  {p.phone ? <a className="call-row" href={`tel:${p.phone.replace(/[^\d+]/g, "")}`}>{inner}</a> : <div className="call-row">{inner}</div>}
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <span className="muted">—</span>
+        )}
+      </dd>
     </div>
   );
 }
