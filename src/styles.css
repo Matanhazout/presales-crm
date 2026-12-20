@@ -272,7 +272,20 @@ dl.facts { margin: 14px 0 12px; display: grid; grid-template-columns: repeat(aut
 .status-row .check input { width: auto; margin: 0; }
 .status-row .check { white-space: nowrap; }
 .status-row .link:disabled { opacity: 0.3; cursor: default; }
-.tabbar, .mobile-settings { display: none; }
+.tabbar, .mobile-settings, .only-phone { display: none; }
+.status-hero {
+  margin-top: 14px; border-radius: 14px; padding: 14px 18px; color: #fff;
+  background: var(--sc); display: flex; flex-direction: column; gap: 2px;
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--sc) 35%, transparent);
+}
+.status-hero strong { font-size: 1.9rem; line-height: 1.2; overflow-wrap: anywhere; }
+.status-hero-label, .status-hero-since { font-size: 0.82rem; opacity: 0.9; }
+.install-banner { margin: 10px 14px; padding: 12px; border-radius: 12px; background: #eef0ff; border: 1px solid #c7c4ff; display: flex; flex-direction: column; gap: 6px; }
+.install-banner h3 { margin: 0; font-size: 0.95rem; }
+.install-banner p { margin: 0; }
+.ios-steps { margin: 4px 0 0; padding-inline-start: 20px; font-size: 0.9rem; line-height: 1.7; }
+.ios-share { display: inline-block; border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; font-size: 0.8rem; }
+.topbar { padding-top: max(10px, env(safe-area-inset-top)); }
 .hide-lg { display: none; }
 
 /* ---------- phone: one pane at a time + bottom tab bar ---------- */
@@ -297,6 +310,7 @@ dl.facts { margin: 14px 0 12px; display: grid; grid-template-columns: repeat(aut
   }
   .card-back .link { font-size: 1rem; font-weight: 600; padding: 4px 0; }
   .hide-lg { display: inline-block; }
+  .only-phone { display: block; }
   .citem { padding: 14px 12px; }
   .list-tools input, .list-tools select { padding: 10px; }
   .facts { grid-template-columns: 1fr 1fr !important; }

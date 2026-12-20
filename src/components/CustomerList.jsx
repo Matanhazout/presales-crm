@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { customerColor, daysSince, isClosed, isOverdue, nameFinder, statusColor } from "../format.js";
+import { customerColor, daysSince, isClosed, nameFinder, statusColor } from "../format.js";
 import { openCustomer } from "../App.jsx";
+import InstallApp from "./InstallApp.jsx";
 
 /** Right column: potential customers, most recently updated first. */
 export default function CustomerList({ data, me, selected }) {
@@ -33,15 +34,14 @@ export default function CustomerList({ data, me, selected }) {
           </optgroup>
         </select>
       </div>
+      <div className="only-phone"><InstallApp compact /></div>
       <ul className="clist">
         {list.map((c) => {
-          const late = !isClosed(c.status) && isOverdue(c.next_step_date);
           return (
             <li key={c.id}>
               <button className={`citem ${selected === c.id ? "active" : ""}`} style={{ "--cc": customerColor(c.id) }} onClick={() => openCustomer(c.id)}>
                 <span className="citem-top">
                   <span className="cname"><span className="avatar-c sm">{c.company.trim()[0]}</span><strong>{c.company}</strong></span>
-                  {late && <span className="dot-alert" title="צעד הבא באיחור" />}
                 </span>
                 <span className="citem-meta">
                   <span className="chip" style={{ background: statusColor(c.status) + "22", color: statusColor(c.status) }}>{c.status}</span>

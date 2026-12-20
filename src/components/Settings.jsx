@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { logout, renameStatus, saveStatuses, setName, setRole } from "../db.js";
 import { fmtDate, isClosed } from "../format.js";
+import InstallApp from "./InstallApp.jsx";
 
 const ROLE_LABEL = { admin: "מנהל", agent: "סוכן", pending: "ממתין לאישור", disabled: "חסום" };
 
@@ -25,6 +26,7 @@ export default function Settings({ data, me }) {
   return (
     <div className="settings-grid">
       <div className="stack">
+        <InstallApp />
         <MyName me={me} />
         <Notifications />
         <button className="btn" onClick={logout}>יציאה מהמערכת</button>

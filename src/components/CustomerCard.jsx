@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createCustomer, deleteCustomer, deleteUpdate, editUpdate, submitUpdate, updateCustomer, watchCustomerUpdates } from "../db.js";
-import { customerColor, daysSince, describeUpdate, fmtDate, fmtDateTime, fmtMoney, isClosed, isOverdue, nameFinder, statusColor } from "../format.js";
+import { customerColor, describeUpdate, fmtDate, fmtDateTime, fmtMoney, nameFinder, statusColor } from "../format.js";
 import { openCustomer } from "../App.jsx";
 import StatusSelect from "./StatusSelect.jsx";
 
@@ -34,7 +34,6 @@ export default function CustomerCard({ id, data, me }) {
     );
   if (!c) return <div className="empty"><p className="muted">הלקוח לא נמצא (אולי נמחק).</p></div>;
 
-  const late = !isClosed(c.status) && isOverdue(c.next_step_date);
   const color = customerColor(c.id);
 
   return (
@@ -48,7 +47,12 @@ export default function CustomerCard({ id, data, me }) {
             <span className="avatar-c" style={{ background: color }}>{c.company.trim()[0]}</span>
             <h2 style={{ color }}>{c.company}</h2>
           </div>
-          <span className="status-big" style={{ background: statusColor(c.status) }}>{c.status}</span>
+        </div>
+
+        <div className="status-hero" style={{ "--sc": statusColor(c.status) }}>
+          <span className="status-hero-label">סטטוס נוכחי</span>
+          <strong>{c.status}</strong>
+          <span className="status-hero-since">מאז {fmtDate(c.status_changed_at)}</span>
         </div>
 
         {editing ? (
@@ -61,10 +65,6 @@ export default function CustomerCard({ id, data, me }) {
               <Fact label="מייל" value={c.email && <a dir="ltr" href={`mailto:${c.email}`}>{c.email}</a>} />
               <Fact label="סוכן אחראי" value={nameOf(c.owner)} />
               <Fact label="שווי משוער" value={c.value != null && fmtMoney(c.value)} />
-              <Fact label="בסטטוס הנוכחי" value={`${daysSince(c.status_changed_at)} ימים`} />
-              <Fact label="הצעד הבא" late={late}
-                value={(c.next_step || c.next_step_date) && `${c.next_step ?? ""}${c.next_step_date ? ` · ${fmtDate(c.next_step_date)}` : ""}`} />
-              <Fact label="נפתח" value={fmtDate(c.created_at)} />
               {c.notes && <Fact label="הערות" value={<span className="pre">{c.notes}</span>} wide />}
             </dl>
             <div className="row">
@@ -91,9 +91,9 @@ export default function CustomerCard({ id, data, me }) {
   );
 }
 
-function Fact({ label, value, late, wide }) {
+function Fact({ label, value, wide }) {
   return (
-    <div className={`fact ${late ? "late" : ""} ${wide ? "wide" : ""}`}>
+    <div className={`fact ${wide ? "wide" : ""}`}>
       <dt>{label}</dt>
       <dd>{value || <span className="muted">—</span>}</dd>
     </div>
@@ -147,12 +147,10 @@ function Composer({ c, data, me }) {
           {status !== c.status && <p className="hint">הסטטוס ישתנה מ"{c.status}" ל"{status}"</p>}
 
           <button type="button" className="link more-btn" onClick={() => setMore((m) => !m)}>
-            {more ? "− פחות שדות" : "+ עוד שדות (צעד הבא, תאריך, שווי, סוכן)"}
+            {more ? "− פחות שדות" : "+ עוד שדות (שווי, סוכן)"}
           </button>
           {more && (
             <div className="form-inner">
-              <label>הצעד הבא<input {...field("next_step")} /></label>
-              <label>תאריך לצעד הבא<input type="date" {...field("next_step_date")} /></label>
               <label>שווי משוער (₪)<input dir="ltr" type="number" inputMode="numeric" min="0" {...field("value")} /></label>
               <label>סוכן אחראי
                 <select {...field("owner")}>
@@ -271,8 +269,6 @@ function DetailsForm({ data, me, customer, onDone, onCancel }) {
             <StatusSelect statuses={data.statuses} value={form.status} onChange={(v) => setForm({ ...form, status: v })} />
           </label>
         )}
-        <label>הצעד הבא<input value={form.next_step} onChange={set("next_step")} /></label>
-        <label>תאריך לצעד הבא<input type="date" value={form.next_step_date} onChange={set("next_step_date")} /></label>
         <label className="full">הערות<textarea rows={3} value={form.notes} onChange={set("notes")} /></label>
         <div className="full row">
           <button className="btn primary">{busy ? "שומר…" : customer ? "שמור פרטים" : "צור לקוח"}</button>
