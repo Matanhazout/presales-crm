@@ -150,19 +150,42 @@ export const deleteInvite = (email) => deleteDoc(doc(db, "invites", email));
 /** The site's address, for sharing with invited people. */
 export const siteLink = () => location.origin + location.pathname;
 
+// ---------- custom card fields (defined by an admin) ----------
+// meta/fields.list = [{ id, label, type: text|longtext|number|date|phone|email|link|select, options?: [..] }]
+// A customer's values live in customers/{id}.extra = { [field id]: string }
+export const FIELD_TYPES = {
+  text: "טקסט", longtext: "טקסט ארוך", number: "מספר", date: "תאריך", phone: "טלפון", email: "מייל", link: "קישור", select: "בחירה מרשימה",
+};
+export const watchFields = (cb, onError) =>
+  onSnapshot(doc(db, "meta", "fields"), (d) => cb(d.exists() ? d.data().list ?? [] : []), onError);
+export const saveFields = (list) =>
+  setDoc(doc(db, "meta", "fields"), {
+    list: list
+      .filter((f) => f.label?.trim())
+      .map((f) => ({
+        id: f.id || `f${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+        label: f.label.trim().slice(0, 60),
+        type: FIELD_TYPES[f.type] ? f.type : "text",
+        ...(f.type === "select" ? { options: (f.options ?? []).map((o) => o.trim().slice(0, 60)).filter(Boolean).slice(0, 40) } : {}),
+      })),
+  });
+const cleanExtra = (v, type) => clean(v == null ? "" : String(v), type === "longtext" ? 2000 : 300);
+
 // ---------- writes ----------
-function customerFields(form) {
-  const value = form.value === "" || form.value == null ? null : Number(form.value);
+function customerFields(form, defs = []) {
+  const extra = {};
+  for (const f of defs) {
+    const v = cleanExtra(form.extra?.[f.id], f.type);
+    if (v != null) extra[f.id] = v;
+  }
   return {
     company: clean(form.company, 200) ?? "",
     contact_name: clean(form.contact_name, 100),
     phone: clean(form.phone, 30),
     email: clean(form.email, 200),
-    value: Number.isFinite(value) ? value : null,
-    next_step: clean(form.next_step, 300),
-    next_step_date: clean(form.next_step_date, 10),
     notes: clean(form.notes, 5000),
     owner: form.owner || null,
+    extra,
   };
 }
 
@@ -180,8 +203,8 @@ function logUpdate(batch, user, customerId, company, kind, extra = {}) {
   });
 }
 
-export async function createCustomer(user, form) {
-  const fields = customerFields(form);
+export async function createCustomer(user, form, defs) {
+  const fields = customerFields(form, defs);
   if (!fields.company) throw new Error("שם חברה חובה");
   const status = form.status || statusList()[0]?.name || STATUSES[0].name;
   const ref = doc(collection(db, "customers"));
@@ -199,28 +222,37 @@ export async function createCustomer(user, form) {
   return ref.id;
 }
 
-export async function updateCustomer(id, form) {
-  const fields = customerFields(form);
+export async function updateCustomer(customer, form, defs) {
+  const fields = customerFields(form, defs);
   if (!fields.company) throw new Error("שם חברה חובה");
-  await updateDoc(doc(db, "customers", id), { ...fields, updated_at: serverTimestamp() });
+  // keep values of fields that were removed from the list (they come back if the field is restored)
+  const kept = Object.fromEntries(Object.entries(customer.extra ?? {}).filter(([k]) => !defs.some((f) => f.id === k)));
+  await updateDoc(doc(db, "customers", customer.id), { ...fields, extra: { ...kept, ...fields.extra }, updated_at: serverTimestamp() });
 }
 
-const FIELD_LABEL = { next_step: "הצעד הבא", next_step_date: "תאריך לצעד הבא", value: "שווי", owner: "סוכן", contact_name: "איש קשר", phone: "טלפון", email: "מייל" };
+const FIELD_LABEL = { owner: "סוכן", contact_name: "איש קשר", phone: "טלפון", email: "מייל" };
 
 /**
  * One update from the card's input area: free text, an optional status change and optional field changes —
  * saved together, and logged as a single entry on the updates board.
  * `fields` holds only the fields the user filled in; `ownerName` turns an owner id into a readable name.
  */
-export async function submitUpdate(user, customer, { text, status, fields = {}, ownerName = (x) => x }) {
+export async function submitUpdate(user, customer, { text, status, fields = {}, ownerName = (x) => x, defs = [] }) {
   const t = clean(text, 1500);
   const statusChanged = status && status !== customer.status;
   const patch = {};
   const lines = [];
   for (const [k, raw] of Object.entries(fields)) {
     if (raw === undefined) continue;
-    let v = k === "value" ? (raw === "" || raw == null ? null : Number(raw)) : k === "owner" ? raw || null : clean(raw, k === "next_step" ? 300 : 200);
-    if (k === "value" && !Number.isFinite(v)) v = null;
+    const def = k.startsWith("x:") ? defs.find((f) => f.id === k.slice(2)) : null;
+    if (def) {
+      const v = cleanExtra(raw, def.type);
+      if ((customer.extra?.[def.id] ?? null) === v) continue;
+      patch[`extra.${def.id}`] = v;
+      lines.push(`${def.label}: ${v ?? "—"}`);
+      continue;
+    }
+    const v = k === "owner" ? raw || null : clean(raw, 200);
     if ((customer[k] ?? null) === v) continue;
     patch[k] = v;
     lines.push(`${FIELD_LABEL[k] ?? k}: ${v == null ? "—" : k === "owner" ? ownerName(v) : v}`);

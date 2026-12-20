@@ -342,3 +342,10 @@ dl.facts { margin: 14px 0 12px; display: grid; grid-template-columns: repeat(aut
 .share-invite { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 10px; margin: 6px 0 10px; }
 .share-invite p { margin: 0 0 8px; }
 .used-invites { margin-top: 10px; }
+
+/* custom fields manager */
+.field-row { display: flex; flex-direction: column; gap: 4px; padding: 4px 0; border-bottom: 1px solid var(--border); }
+.field-row .status-row { border-bottom: 0; padding: 0; }
+.field-row select { width: auto; flex: 0 0 auto; margin: 0; }
+.options-input { margin: 0; font-size: 0.9rem; }
+.field-chip { background: #f1f3f9; color: var(--text); font-weight: 500; }

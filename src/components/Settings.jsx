@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { createInvite, deleteInvite, logout, renameStatus, saveStatuses, setName, setRole, siteLink, watchInvites } from "../db.js";
+import { FIELD_TYPES, createInvite, deleteInvite, logout, saveFields, renameStatus, saveStatuses, setName, setRole, siteLink, watchInvites } from "../db.js";
 import { fmtDate, isClosed } from "../format.js";
 import InstallApp from "./InstallApp.jsx";
 
@@ -49,6 +49,8 @@ export default function Settings({ data, me }) {
       )}
 
       {isAdmin && <Invites me={me} team={data.team} />}
+
+      {isAdmin && <FieldManager fields={data.fields} />}
 
       <StatusManager data={data} />
 
@@ -299,5 +301,80 @@ function ShareInvite({ email, onClose }) {
         <button className="link small" onClick={onClose}>סגור</button>
       </div>
     </div>
+  );
+}
+
+/** Admin: build the customer card — which extra fields it has, their type and order. */
+function FieldManager({ fields }) {
+  const [list, setList] = useState(null); // null = not editing
+  const [msg, setMsg] = useState(null);
+  const rows = list ?? fields;
+  const edit = (i, patch) => setList(rows.map((f, j) => (j === i ? { ...f, ...patch } : f)));
+  const move = (i, d) => {
+    const next = [...rows];
+    [next[i], next[i + d]] = [next[i + d], next[i]];
+    setList(next);
+  };
+
+  async function save() {
+    setMsg(null);
+    try {
+      const labels = rows.map((f) => f.label.trim());
+      if (labels.some((l) => !l)) throw new Error("לכל שדה צריך שם");
+      if (new Set(labels).size !== labels.length) throw new Error("יש שני שדות עם אותו שם");
+      if (rows.some((f) => f.type === "select" && !(f.options ?? []).filter((o) => o.trim()).length)) throw new Error("לשדה בחירה צריך לפחות אפשרות אחת");
+      await saveFields(rows);
+      setList(null);
+      setMsg("נשמר ✓");
+    } catch (e) {
+      setMsg(e.message);
+    }
+  }
+
+  return (
+    <section className="card">
+      <div className="row">
+        <h3>שדות בכרטיס לקוח</h3>
+        {!list && <button className="btn small" onClick={() => setList(fields.map((f) => ({ ...f })))}>{fields.length ? "עריכה" : "+ הוספת שדות"}</button>}
+      </div>
+      <p className="muted small">שם החברה, איש קשר, טלפון, מייל, סוכן והערות קיימים תמיד. כאן מוסיפים עוד שדות משלכם, והם מופיעים בכל כרטיס.</p>
+      {!list ? (
+        fields.length ? (
+          <div className="status-chips">
+            {fields.map((f) => <span key={f.id} className="chip field-chip">{f.label} <span className="muted">· {FIELD_TYPES[f.type]}</span></span>)}
+          </div>
+        ) : (
+          <p className="muted small">עוד אין שדות נוספים.</p>
+        )
+      ) : (
+        <div className="status-edit">
+          {rows.map((f, i) => (
+            <div key={f.id ?? `new${i}`} className="field-row">
+              <div className="status-row">
+                <input placeholder="שם השדה (למשל: אתר, תעשייה, מספר עובדים)" value={f.label} maxLength={60} onChange={(e) => edit(i, { label: e.target.value })} />
+                <select value={f.type} onChange={(e) => edit(i, { type: e.target.value })}>
+                  {Object.entries(FIELD_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+                <button className="link" disabled={i === 0} onClick={() => move(i, -1)} title="למעלה">▲</button>
+                <button className="link" disabled={i === rows.length - 1} onClick={() => move(i, 1)} title="למטה">▼</button>
+                <button className="link danger" onClick={() => setList(rows.filter((_, j) => j !== i))} title="הסר">✕</button>
+              </div>
+              {f.type === "select" && (
+                <input className="options-input" placeholder="האפשרויות, מופרדות בפסיק: קטן, בינוני, גדול"
+                  value={(f.options ?? []).join(", ")}
+                  onChange={(e) => edit(i, { options: e.target.value.split(",") })} />
+              )}
+            </div>
+          ))}
+          <button className="link" onClick={() => setList([...rows, { label: "", type: "text" }])}>+ הוסף שדה</button>
+          <div className="row">
+            <button className="btn primary small" onClick={save}>שמור</button>
+            <button className="btn small" onClick={() => setList(null)}>ביטול</button>
+          </div>
+          <p className="muted small">הסרת שדה מסתירה אותו מהכרטיסים. הערכים שכבר מולאו לא נמחקים.</p>
+        </div>
+      )}
+      {msg && <p className="muted small">{msg}</p>}
+    </section>
   );
 }

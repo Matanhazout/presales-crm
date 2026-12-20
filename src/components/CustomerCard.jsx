@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { createCustomer, deleteCustomer, deleteUpdate, editUpdate, submitUpdate, updateCustomer, watchCustomerUpdates } from "../db.js";
-import { customerColor, describeUpdate, fmtDate, fmtDateTime, fmtMoney, nameFinder, statusColor } from "../format.js";
+import { customerColor, describeUpdate, fmtDate, fmtDateTime, nameFinder, statusColor } from "../format.js";
 import { openCustomer } from "../App.jsx";
 import StatusSelect from "./StatusSelect.jsx";
+import { FieldInput, fieldDisplay } from "./CustomField.jsx";
 
-const FIELDS = ["company", "owner", "contact_name", "phone", "email", "value", "next_step", "next_step_date", "notes"];
-const toForm = (c) => Object.fromEntries(FIELDS.map((k) => [k, c?.[k] == null ? "" : String(c[k])]));
+const FIELDS = ["company", "owner", "contact_name", "phone", "email", "notes"];
+const toForm = (c) => ({ ...Object.fromEntries(FIELDS.map((k) => [k, c?.[k] == null ? "" : String(c[k])])), extra: { ...(c?.extra ?? {}) } });
 
 /**
  * Middle column, one customer, top to bottom:
@@ -64,7 +65,9 @@ export default function CustomerCard({ id, data, me }) {
               <Fact label="טלפון" value={c.phone && <a dir="ltr" href={`tel:${c.phone}`}>{c.phone}</a>} />
               <Fact label="מייל" value={c.email && <a dir="ltr" href={`mailto:${c.email}`}>{c.email}</a>} />
               <Fact label="סוכן אחראי" value={nameOf(c.owner)} />
-              <Fact label="שווי משוער" value={c.value != null && fmtMoney(c.value)} />
+              {data.fields.map((f) => (
+                <Fact key={f.id} label={f.label} value={fieldDisplay(f, c.extra?.[f.id])} wide={f.type === "longtext"} />
+              ))}
               {c.notes && <Fact label="הערות" value={<span className="pre">{c.notes}</span>} wide />}
             </dl>
             <div className="row">
@@ -121,7 +124,7 @@ function Composer({ c, data, me }) {
     setBusy(true);
     setMsg(null);
     try {
-      await submitUpdate(me, c, { text, status, fields, ownerName: nameOf });
+      await submitUpdate(me, c, { text, status, fields, ownerName: nameOf, defs: data.fields });
       setText("");
       setPicked(null);
       setFields({});
@@ -138,7 +141,7 @@ function Composer({ c, data, me }) {
   return (
     <section className="block composer">
       <h3>עדכון חדש</h3>
-      <form onSubmit={save}>
+      <form onSubmit={save} noValidate>
         <fieldset disabled={busy}>
           <textarea rows={3} placeholder="מה קרה? שיחה, פגישה, מייל, החלטה…" value={text} onChange={(e) => setText(e.target.value)} />
           <label className="inline-label">סטטוס
@@ -147,17 +150,21 @@ function Composer({ c, data, me }) {
           {status !== c.status && <p className="hint">הסטטוס ישתנה מ"{c.status}" ל"{status}"</p>}
 
           <button type="button" className="link more-btn" onClick={() => setMore((m) => !m)}>
-            {more ? "− פחות שדות" : "+ עוד שדות (שווי, סוכן)"}
+            {more ? "− פחות שדות" : `+ עדכון שדות (${["סוכן", ...data.fields.map((f) => f.label)].slice(0, 4).join(", ")}${data.fields.length > 3 ? "…" : ""})`}
           </button>
           {more && (
             <div className="form-inner">
-              <label>שווי משוער (₪)<input dir="ltr" type="number" inputMode="numeric" min="0" {...field("value")} /></label>
               <label>סוכן אחראי
                 <select {...field("owner")}>
                   <option value="">לא משויך</option>
                   {assignable.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
                 </select>
               </label>
+              {data.fields.map((f) => (
+                <label key={f.id} className={f.type === "longtext" ? "full" : ""}>{f.label}
+                  <FieldInput def={f} value={fields[`x:${f.id}`] ?? c.extra?.[f.id] ?? ""} onChange={(v) => setFields({ ...fields, [`x:${f.id}`]: v })} />
+                </label>
+              ))}
             </div>
           )}
           <div className="row">
@@ -233,10 +240,10 @@ function DetailsForm({ data, me, customer, onDone, onCancel }) {
     setMsg(null);
     try {
       if (customer) {
-        await updateCustomer(customer.id, form);
+        await updateCustomer(customer, form, data.fields);
         onDone();
       } else {
-        onDone(await createCustomer(me, form));
+        onDone(await createCustomer(me, form, data.fields));
       }
     } catch (e2) {
       setMsg(e2.message);
@@ -251,7 +258,7 @@ function DetailsForm({ data, me, customer, onDone, onCancel }) {
   }
 
   return (
-    <form onSubmit={save}>
+    <form onSubmit={save} noValidate>
       <fieldset disabled={busy} className="form-inner">
         <label>שם חברה *<input value={form.company} onChange={set("company")} required autoFocus={!customer} /></label>
         <label>סוכן אחראי
@@ -263,7 +270,11 @@ function DetailsForm({ data, me, customer, onDone, onCancel }) {
         <label>איש קשר<input value={form.contact_name} onChange={set("contact_name")} /></label>
         <label>טלפון<input dir="ltr" type="tel" inputMode="tel" value={form.phone} onChange={set("phone")} /></label>
         <label>מייל<input dir="ltr" type="email" inputMode="email" value={form.email} onChange={set("email")} /></label>
-        <label>שווי משוער (₪)<input dir="ltr" type="number" inputMode="numeric" min="0" value={form.value} onChange={set("value")} /></label>
+        {data.fields.map((f) => (
+          <label key={f.id} className={f.type === "longtext" ? "full" : ""}>{f.label}
+            <FieldInput def={f} value={form.extra[f.id]} onChange={(v) => setForm({ ...form, extra: { ...form.extra, [f.id]: v } })} />
+          </label>
+        ))}
         {!customer && (
           <label>סטטוס
             <StatusSelect statuses={data.statuses} value={form.status} onChange={(v) => setForm({ ...form, status: v })} />

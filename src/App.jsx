@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { logout, watchAuth, watchCustomers, watchProfile, watchStatuses, watchUpdates, watchUsers } from "./db.js";
+import { logout, watchAuth, watchCustomers, watchProfile, watchFields, watchStatuses, watchUpdates, watchUsers } from "./db.js";
 import { STATUSES } from "./config.js";
 import { describeUpdate, setStatusList } from "./format.js";
 import Login from "./pages/Login.jsx";
@@ -69,6 +69,7 @@ function Shell({ me }) {
   const [fresh, setFresh] = useState(() => new Set()); // update ids that arrived live (highlighted)
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [statuses, setStatuses] = useState(STATUSES);
+  const [fields, setFields] = useState([]); // custom card fields
   // phone only: which pane is showing (the bottom tab bar)
   // "customers" shows the list, or the open customer's card (with a back button)
   const [tab, setTab] = useState("customers");
@@ -95,6 +96,7 @@ function Shell({ me }) {
     const offs = [
       watchCustomers(setCustomers, onErr),
       watchUsers(setTeam, onErr),
+      watchFields(setFields, onErr),
       watchStatuses((list) => {
         setStatusList(list);
         setStatuses(list);
@@ -119,7 +121,7 @@ function Shell({ me }) {
     return () => offs.forEach((off) => off());
   }, [announce, me.id]);
 
-  const data = { customers: customers ?? [], updates, team, statuses };
+  const data = { customers: customers ?? [], updates, team, statuses, fields };
   // On a wide screen, show the most recently updated customer instead of an empty middle.
   const wide = typeof matchMedia !== "undefined" && matchMedia("(min-width: 1001px)").matches;
   const shown = selected ?? (wide ? data.customers[0]?.id ?? null : null);
