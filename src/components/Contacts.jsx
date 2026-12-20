@@ -14,7 +14,7 @@ const emptyFree = { label: "", value: "" };
  * The main contact (contact_name / contact_role / phone / email) is the first contact.
  * Every save goes through updateCustomer, so it is logged in the history like any details edit.
  */
-export default function ContactsBlock({ c, data, me, toForm }) {
+export default function ContactsBlock({ c, data, me, toForm, general, onEditDetails }) {
   const more = moreOf(c);
   const hasMain = !!(c.contact_name || c.contact_role || c.phone || c.email);
   const contacts = [
@@ -70,7 +70,7 @@ export default function ContactsBlock({ c, data, me, toForm }) {
 
   return (
     <div className="contacts-block">
-      <div className="cb-title">אנשי קשר</div>
+      <div className="cb-title">👥 אנשי קשר</div>
       <ul className="contact-list">
         {contacts.map((p) =>
           isEditing("contact", p.key) ? (
@@ -102,8 +102,8 @@ export default function ContactsBlock({ c, data, me, toForm }) {
         {!contacts.length && !isEditing("contact", "new") && <li className="muted small">אין אנשי קשר עדיין</li>}
       </ul>
 
-      {(free.length > 0 || isEditing("free", "new")) && (
-        <div className="free-grid">
+      <div className="cb-title cb-general">📋 כללי</div>
+      <dl className="free-grid">
           {free.map((x) =>
             isEditing("free", x.key) ? (
               <FreeForm key={x.key} init={x} busy={busy} onSave={(d) => saveFree(x.key, d)} onCancel={() => setEditing(null)} />
@@ -118,13 +118,14 @@ export default function ContactsBlock({ c, data, me, toForm }) {
             ),
           )}
           {isEditing("free", "new") && <FreeForm init={emptyFree} busy={busy} onSave={(d) => saveFree("new", d)} onCancel={() => setEditing(null)} />}
-        </div>
-      )}
+          {general}
+        </dl>
 
       {!editing && (
-        <div className="row cb-add">
-          <button className="btn small" onClick={() => setEditing({ kind: "contact", key: "new" })}>+ איש קשר</button>
-          <button className="btn small" onClick={() => setEditing({ kind: "free", key: "new" })}>+ בועה חופשית</button>
+        <div className="card-actions">
+          <button className="btn small" onClick={() => setEditing({ kind: "contact", key: "new" })}>👤 + איש קשר</button>
+          <button className="btn small" onClick={() => setEditing({ kind: "free", key: "new" })}>📝 + בועה חופשית</button>
+          <button className="btn small" onClick={onEditDetails}>✎ עריכת פרטים</button>
         </div>
       )}
       {err && <p className="error small">{err}</p>}

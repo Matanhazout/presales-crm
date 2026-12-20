@@ -411,3 +411,13 @@ a.call-row:hover, a.call-row:active { background: #e6e8fb; }
 .bubble-form fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 5px; }
 .bubble-form input, .bubble-form textarea { margin: 0; }
 .cb-add { margin-top: 8px; gap: 6px; }
+
+/* card sections + one row of actions */
+.cb-title { font-weight: 600; color: var(--text); font-size: 0.9rem; margin: 4px 0 6px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+.cb-general { margin-top: 14px; }
+.free-grid { margin-top: 0; }
+.free-grid > .fact.wide { grid-column: 1 / -1; }
+.card-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+.card-actions .btn { width: 100%; justify-content: center; white-space: nowrap; }
+@media (max-width: 420px) { .card-actions .btn { font-size: 0.8rem; padding-inline: 4px; } }
+.free-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }

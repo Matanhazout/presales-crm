@@ -65,17 +65,22 @@ export default function CustomerCard({ id, data, me }) {
           <DetailsForm data={data} me={me} customer={c} onDone={() => setEditing(false)} onCancel={() => setEditing(false)} />
         ) : (
           <>
-            <ContactsBlock c={c} data={data} me={me} toForm={toForm} />
-            <dl className="facts">
-              <Fact label="סוכן אחראי" value={nameOf(c.owner)} />
-              {data.fields.map((f) => (
-                <Fact key={f.id} label={f.label} value={fieldDisplay(f, c.extra?.[f.id])} wide={f.type === "longtext"} />
-              ))}
-              {c.notes && <Fact label="הערות" value={<span className="pre">{c.notes}</span>} wide />}
-            </dl>
-            <div className="row">
-              <button className="btn small" onClick={() => setEditing(true)}>✎ עריכת פרטים</button>
-            </div>
+            <ContactsBlock
+              c={c}
+              data={data}
+              me={me}
+              toForm={toForm}
+              general={
+                <>
+                  {c.owner && <Fact label="סוכן אחראי" value={nameOf(c.owner)} />}
+                  {data.fields.map((f) => (
+                    <Fact key={f.id} label={f.label} value={fieldDisplay(f, c.extra?.[f.id])} wide={f.type === "longtext"} />
+                  ))}
+                  {c.notes && <Fact label="הערות" value={<span className="pre">{c.notes}</span>} wide />}
+                </>
+              }
+              onEditDetails={() => setEditing(true)}
+            />
           </>
         )}
       </section>
