@@ -6,9 +6,10 @@ import {
 } from "firebase/auth";
 import {
   collection, connectFirestoreEmulator, doc, getDoc, getFirestore, limit, onSnapshot, orderBy, query,
-  serverTimestamp, updateDoc, where, writeBatch, deleteDoc,
+  serverTimestamp, setDoc, updateDoc, where, writeBatch, deleteDoc,
 } from "firebase/firestore";
 import { FIREBASE_CONFIG, STATUSES, USE_EMULATOR } from "./config.js";
+import { statusList } from "./format.js";
 
 const app = initializeApp(USE_EMULATOR ? { apiKey: "demo-key", projectId: "demo-presales-crm", authDomain: "localhost" } : FIREBASE_CONFIG);
 export const auth = getAuth(app);
@@ -97,6 +98,22 @@ export const watchCustomerUpdates = (customerId, cb, onError) =>
     onError,
   );
 
+/** The status list (editable by the team). Falls back to the built-in list until someone saves one. */
+export const watchStatuses = (cb, onError) =>
+  onSnapshot(doc(db, "meta", "statuses"), (d) => cb(d.exists() && d.data().list?.length ? d.data().list : STATUSES), onError);
+
+const cleanStatus = (s) => ({ name: s.name.trim().slice(0, 50), color: String(s.color || "94a3b8").replace("#", "").slice(0, 6), closed: !!s.closed });
+export const saveStatuses = (list) => setDoc(doc(db, "meta", "statuses"), { list: list.filter((s) => s.name?.trim()).map(cleanStatus) });
+
+/** Renames a status in the list and moves every customer that has it. */
+export async function renameStatus(list, oldName, newName, customers) {
+  const batch = writeBatch(db);
+  batch.set(doc(db, "meta", "statuses"), { list: list.map((s) => cleanStatus(s.name === oldName ? { ...s, name: newName } : s)) });
+  for (const c of customers.filter((c) => c.status === oldName))
+    batch.update(doc(db, "customers", c.id), { status: newName.trim(), updated_at: serverTimestamp() });
+  await batch.commit();
+}
+
 // ---------- writes ----------
 function customerFields(form) {
   const value = form.value === "" || form.value == null ? null : Number(form.value);
@@ -130,7 +147,7 @@ function logUpdate(batch, user, customerId, company, kind, extra = {}) {
 export async function createCustomer(user, form) {
   const fields = customerFields(form);
   if (!fields.company) throw new Error("שם חברה חובה");
-  const status = form.status || STATUSES[0].name;
+  const status = form.status || statusList()[0]?.name || STATUSES[0].name;
   const ref = doc(collection(db, "customers"));
   const batch = writeBatch(db);
   batch.set(ref, {
@@ -151,6 +168,48 @@ export async function updateCustomer(id, form) {
   if (!fields.company) throw new Error("שם חברה חובה");
   await updateDoc(doc(db, "customers", id), { ...fields, updated_at: serverTimestamp() });
 }
+
+const FIELD_LABEL = { next_step: "הצעד הבא", next_step_date: "תאריך לצעד הבא", value: "שווי", owner: "סוכן", contact_name: "איש קשר", phone: "טלפון", email: "מייל" };
+
+/**
+ * One update from the card's input area: free text, an optional status change and optional field changes —
+ * saved together, and logged as a single entry on the updates board.
+ * `fields` holds only the fields the user filled in; `ownerName` turns an owner id into a readable name.
+ */
+export async function submitUpdate(user, customer, { text, status, fields = {}, ownerName = (x) => x }) {
+  const t = clean(text, 1500);
+  const statusChanged = status && status !== customer.status;
+  const patch = {};
+  const lines = [];
+  for (const [k, raw] of Object.entries(fields)) {
+    if (raw === undefined) continue;
+    let v = k === "value" ? (raw === "" || raw == null ? null : Number(raw)) : k === "owner" ? raw || null : clean(raw, k === "next_step" ? 300 : 200);
+    if (k === "value" && !Number.isFinite(v)) v = null;
+    if ((customer[k] ?? null) === v) continue;
+    patch[k] = v;
+    lines.push(`${FIELD_LABEL[k] ?? k}: ${v == null ? "—" : k === "owner" ? ownerName(v) : v}`);
+  }
+  if (!t && !statusChanged && !lines.length) throw new Error("אין מה לשמור: כתבו עדכון, בחרו סטטוס או מלאו שדה");
+
+  const batch = writeBatch(db);
+  batch.update(doc(db, "customers", customer.id), {
+    ...patch,
+    ...(statusChanged ? { status, status_changed_at: serverTimestamp() } : {}),
+    updated_at: serverTimestamp(),
+  });
+  const body = [t, ...lines.map((l) => `• ${l}`)].filter(Boolean).join("\n") || null;
+  logUpdate(batch, user, customer.id, customer.company, statusChanged ? "status" : t ? "note" : "edit", {
+    from: statusChanged ? customer.status : null,
+    to: statusChanged ? status : null,
+    text: body,
+  });
+  await batch.commit();
+}
+
+/** Edit the text of an update (its author or an admin). */
+export const editUpdate = (id, text) =>
+  updateDoc(doc(db, "updates", id), { text: clean(text, 2000), edited_at: serverTimestamp() });
+export const deleteUpdate = (id) => deleteDoc(doc(db, "updates", id));
 
 export async function changeStatus(user, customer, status) {
   if (status === customer.status) return;

@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { STATUSES } from "../config.js";
-import { daysSince, isClosed, isOverdue, nameFinder, statusColor } from "../format.js";
+import { customerColor, daysSince, isClosed, isOverdue, nameFinder, statusColor } from "../format.js";
 import { openCustomer } from "../App.jsx";
 
 /** Right column: potential customers, most recently updated first. */
@@ -12,7 +11,7 @@ export default function CustomerList({ data, me, selected }) {
   const list = data.customers.filter((c) => {
     if (filter === "open" && isClosed(c.status)) return false;
     if (filter === "mine" && c.owner !== me.id) return false;
-    if (STATUSES.some((s) => s.name === filter) && c.status !== filter) return false;
+    if (data.statuses.some((s) => s.name === filter) && c.status !== filter) return false;
     if (q && !`${c.company} ${c.contact_name ?? ""}`.toLowerCase().includes(q.toLowerCase())) return false;
     return true;
   });
@@ -30,7 +29,7 @@ export default function CustomerList({ data, me, selected }) {
           <option value="mine">שלי</option>
           <option value="all">הכל</option>
           <optgroup label="לפי סטטוס">
-            {STATUSES.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
+            {data.statuses.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
           </optgroup>
         </select>
       </div>
@@ -39,9 +38,9 @@ export default function CustomerList({ data, me, selected }) {
           const late = !isClosed(c.status) && isOverdue(c.next_step_date);
           return (
             <li key={c.id}>
-              <button className={`citem ${selected === c.id ? "active" : ""}`} onClick={() => openCustomer(c.id)}>
+              <button className={`citem ${selected === c.id ? "active" : ""}`} style={{ "--cc": customerColor(c.id) }} onClick={() => openCustomer(c.id)}>
                 <span className="citem-top">
-                  <strong>{c.company}</strong>
+                  <span className="cname"><span className="avatar-c sm">{c.company.trim()[0]}</span><strong>{c.company}</strong></span>
                   {late && <span className="dot-alert" title="צעד הבא באיחור" />}
                 </span>
                 <span className="citem-meta">

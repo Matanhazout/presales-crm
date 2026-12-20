@@ -21,6 +21,15 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
     }
 
+    // ---------- the status list (the team can add statuses) ----------
+    match /meta/statuses {
+      allow read: if approved();
+      allow write: if approved()
+        && request.resource.data.keys().hasOnly(['list'])
+        && request.resource.data.list is list
+        && request.resource.data.list.size() > 0 && request.resource.data.list.size() <= 40;
+    }
+
     // ---------- users ----------
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || approved());
@@ -72,19 +81,24 @@ service cloud.firestore {
       allow delete: if admin();
     }
 
-    // ---------- updates board (append-only log) ----------
+    // ---------- updates board ----------
+    // Anyone approved adds updates in their own name. Only the author (or an admin) may edit the text
+    // or delete it; who/when/what-status are never changed.
     match /updates/{id} {
       allow read: if approved();
       allow create: if approved()
         && request.resource.data.keys().hasOnly(['customer_id', 'company', 'kind', 'from', 'to', 'text', 'by', 'by_name', 'at'])
         && request.resource.data.by == request.auth.uid
         && request.resource.data.at == request.time
-        && request.resource.data.kind in ['created', 'status', 'note']
+        && request.resource.data.kind in ['created', 'status', 'note', 'edit']
         && str(request.resource.data.customer_id, 128)
         && str(request.resource.data.company, 200)
         && optStr(request.resource.data.text, 2000);
-      allow update: if false;
-      allow delete: if admin();
+      allow update: if approved() && (resource.data.by == request.auth.uid || admin())
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'edited_at'])
+        && optStr(request.resource.data.text, 2000)
+        && request.resource.data.edited_at == request.time;
+      allow delete: if approved() && (resource.data.by == request.auth.uid || admin());
     }
   }
 }

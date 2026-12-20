@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { logout, watchAuth, watchCustomers, watchProfile, watchUpdates, watchUsers } from "./db.js";
-import { describeUpdate } from "./format.js";
+import { logout, watchAuth, watchCustomers, watchProfile, watchStatuses, watchUpdates, watchUsers } from "./db.js";
+import { STATUSES } from "./config.js";
+import { describeUpdate, setStatusList } from "./format.js";
 import Login from "./pages/Login.jsx";
 import CustomerList from "./components/CustomerList.jsx";
 import CustomerCard from "./components/CustomerCard.jsx";
@@ -67,6 +68,10 @@ function Shell({ me }) {
   const [toasts, setToasts] = useState([]);
   const [fresh, setFresh] = useState(() => new Set()); // update ids that arrived live (highlighted)
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [statuses, setStatuses] = useState(STATUSES);
+  // phone only: which pane is showing (the bottom tab bar)
+  const [tab, setTab] = useState(selected ? "card" : "list");
+  const [unread, setUnread] = useState(0);
   const first = useRef(true);
 
   const announce = useCallback((u) => {
@@ -89,6 +94,10 @@ function Shell({ me }) {
     const offs = [
       watchCustomers(setCustomers, onErr),
       watchUsers(setTeam, onErr),
+      watchStatuses((list) => {
+        setStatusList(list);
+        setStatuses(list);
+      }, onErr),
       watchUpdates((list, snap) => {
         setUpdates(list);
         if (first.current) {
@@ -101,6 +110,7 @@ function Shell({ me }) {
             if (u && u.by !== me.id) {
               announce(u);
               setFresh((s) => new Set(s).add(u.id));
+              setUnread((n) => n + 1);
             }
           }
       }, onErr),
@@ -108,14 +118,20 @@ function Shell({ me }) {
     return () => offs.forEach((off) => off());
   }, [announce, me.id]);
 
-  const data = { customers: customers ?? [], updates, team };
+  const data = { customers: customers ?? [], updates, team, statuses };
   // On a wide screen, show the most recently updated customer instead of an empty middle.
   const wide = typeof matchMedia !== "undefined" && matchMedia("(min-width: 1001px)").matches;
   const shown = selected ?? (wide ? data.customers[0]?.id ?? null : null);
-  // On a phone the panes are stacked: jump to the card when a customer is picked.
+  // On a phone: picking a customer opens the card tab; going back opens the list.
   useEffect(() => {
-    if (selected && !wide) document.querySelector(".pane-card")?.scrollIntoView({ behavior: "smooth" });
-  }, [selected, wide]);
+    setTab(selected ? "card" : "list");
+    document.querySelector(".pane-card")?.scrollTo(0, 0);
+  }, [selected]);
+  const go = (t) => {
+    if (t === "feed") setUnread(0);
+    if (t === "card" && !shown) return;
+    setTab(t);
+  };
   const pending = me.role === "admin" ? team.filter((u) => u.role === "pending").length : 0;
 
   return (
@@ -131,7 +147,7 @@ function Shell({ me }) {
       {!customers ? (
         <p className="center muted">טוען…</p>
       ) : (
-        <div className="panes">
+        <div className="panes" data-tab={tab}>
           <aside className="pane pane-list">
             <CustomerList data={data} me={me} selected={shown} />
           </aside>
@@ -146,11 +162,28 @@ function Shell({ me }) {
               </div>
             )}
           </main>
-          <aside className="pane pane-feed">
+          <aside className="pane pane-feed" onClick={() => setUnread(0)}>
             <UpdatesPanel data={data} selected={shown} fresh={fresh} />
           </aside>
         </div>
       )}
+
+      {tab === "settings" && (
+        <div className="mobile-settings">
+          <Settings data={data} me={me} />
+        </div>
+      )}
+
+      <nav className="tabbar">
+        <button className={tab === "list" ? "on" : ""} onClick={() => go("list")}><span>👥</span>לקוחות</button>
+        <button className={tab === "card" ? "on" : ""} onClick={() => go("card")} disabled={!shown}><span>📇</span>כרטיס</button>
+        <button className={tab === "feed" ? "on" : ""} onClick={() => go("feed")}>
+          <span>🔔</span>עדכונים{unread > 0 && <i className="badge">{unread}</i>}
+        </button>
+        <button className={tab === "settings" ? "on" : ""} onClick={() => go("settings")}>
+          <span>⚙</span>הגדרות{pending > 0 && <i className="badge">{pending}</i>}
+        </button>
+      </nav>
 
       <footer className={`settings-bar ${settingsOpen ? "open" : ""}`}>
         <button className="settings-toggle" onClick={() => setSettingsOpen((o) => !o)}>

@@ -1,4 +1,4 @@
-import { describeUpdate, fmtDateTime } from "../format.js";
+import { customerColor, describeUpdate, fmtDateTime } from "../format.js";
 import { openCustomer } from "../App.jsx";
 
 /**
@@ -21,9 +21,9 @@ export default function UpdatesPanel({ data, selected, fresh }) {
       </div>
       <div className="feed-groups">
         {[...groups].map(([cid, items]) => (
-          <section key={cid} className={`fgroup ${selected === cid ? "active" : ""}`}>
+          <section key={cid} className={`fgroup ${selected === cid ? "active" : ""}`} style={{ "--cc": customerColor(cid) }}>
             <button className="fgroup-head" onClick={() => names.has(cid) && openCustomer(cid)}>
-              <strong>{names.get(cid) ?? items[0].company}</strong>
+              <span className="cname"><span className="avatar-c sm">{(names.get(cid) ?? items[0].company).trim()[0]}</span><strong>{names.get(cid) ?? items[0].company}</strong></span>
               <span className="muted small">{fmtDateTime(items[0].at)}</span>
             </button>
             <ol>
@@ -31,7 +31,7 @@ export default function UpdatesPanel({ data, selected, fresh }) {
                 <li key={u.id} className={`fitem k-${u.kind} ${fresh.has(u.id) ? "fresh" : ""}`}>
                   <span className="fwho">{u.by_name}</span>
                   <span className="fwhen muted">{fmtDateTime(u.at)}</span>
-                  <span className="ftext">{describeUpdate(u)}</span>
+                  <span className="ftext">{describeUpdate(u)}{u.edited_at && <span className="muted"> (נערך)</span>}</span>
                 </li>
               ))}
               {items.length > 5 && (

@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { logout, setName, setRole } from "../db.js";
-import { fmtDate } from "../format.js";
+import { logout, renameStatus, saveStatuses, setName, setRole } from "../db.js";
+import { fmtDate, isClosed } from "../format.js";
 
 const ROLE_LABEL = { admin: "מנהל", agent: "סוכן", pending: "ממתין לאישור", disabled: "חסום" };
 
@@ -46,6 +46,8 @@ export default function Settings({ data, me }) {
         </section>
       )}
 
+      <StatusManager data={data} />
+
       <section className="card">
         <h3>{isAdmin ? "משתמשים" : "צוות"}</h3>
         <div className="table-wrap">
@@ -57,7 +59,7 @@ export default function Settings({ data, me }) {
                   <td>{u.name}{u.id === me.id && " (אני)"}</td>
                   <td dir="ltr">{u.email}</td>
                   <td>{ROLE_LABEL[u.role] ?? u.role}</td>
-                  <td>{data.customers.filter((c) => c.owner === u.id && !c.status.startsWith("נסגר")).length}</td>
+                  <td>{data.customers.filter((c) => c.owner === u.id && !isClosed(c.status)).length}</td>
                   {isAdmin && (
                     <td className="actions">
                       {u.id !== me.id && u.role !== "disabled" && (
@@ -121,6 +123,78 @@ function MyName({ me }) {
       </form>
       {msg && <p className="muted small">{msg}</p>}
       <p className="muted small">כדי לשנות סיסמה: צאו מהמערכת ולחצו "שכחתי סיסמה".</p>
+    </section>
+  );
+}
+
+/** The team's status list: rename, recolor, reorder, mark as closed, add, remove. */
+function StatusManager({ data }) {
+  const [list, setList] = useState(null); // null = not editing
+  const [msg, setMsg] = useState(null);
+  const rows = list ?? data.statuses;
+  const edit = (i, patch) => setList(rows.map((s, j) => (j === i ? { ...s, ...patch } : s)));
+  const move = (i, d) => {
+    const next = [...rows];
+    [next[i], next[i + d]] = [next[i + d], next[i]];
+    setList(next);
+  };
+  const inUse = (name) => data.customers.filter((c) => c.status === name).length;
+
+  async function save() {
+    setMsg(null);
+    try {
+      const names = rows.map((s) => s.name.trim());
+      if (names.some((n) => !n) || new Set(names).size !== names.length) throw new Error("לכל סטטוס צריך שם, בלי כפילויות");
+      // renames: same position, different name → move customers too
+      let base = data.statuses;
+      for (const s of rows) {
+        if (s._from && s._from !== s.name.trim()) {
+          await renameStatus(base, s._from, s.name.trim(), data.customers);
+          base = base.map((b) => (b.name === s._from ? { ...b, name: s.name.trim() } : b));
+        }
+      }
+      await saveStatuses(rows.map(({ _from, ...s }) => s));
+      setList(null);
+      setMsg("נשמר ✓");
+    } catch (e) {
+      setMsg(e.message);
+    }
+  }
+
+  return (
+    <section className="card">
+      <div className="row"><h3>סטטוסים</h3>{!list && <button className="btn small" onClick={() => setList(data.statuses.map((s) => ({ ...s, _from: s.name })))}>עריכה</button>}</div>
+      {!list ? (
+        <div className="status-chips">
+          {rows.map((s) => (
+            <span key={s.name} className="chip" style={{ background: `#${s.color}22`, color: `#${s.color}` }}>
+              {s.name}{s.closed && " ✓"}
+            </span>
+          ))}
+        </div>
+      ) : (
+        <div className="status-edit">
+          {rows.map((s, i) => (
+            <div key={i} className="status-row">
+              <input type="color" value={`#${s.color}`} onChange={(e) => edit(i, { color: e.target.value.slice(1) })} title="צבע" />
+              <input value={s.name} maxLength={50} onChange={(e) => edit(i, { name: e.target.value })} />
+              <label className="check small" title="סטטוס סגירה: לא נספר כפתוח"><input type="checkbox" checked={!!s.closed} onChange={(e) => edit(i, { closed: e.target.checked })} />סגירה</label>
+              <button className="link" disabled={i === 0} onClick={() => move(i, -1)} title="למעלה">▲</button>
+              <button className="link" disabled={i === rows.length - 1} onClick={() => move(i, 1)} title="למטה">▼</button>
+              <button className="link danger" disabled={!!inUse(s._from ?? s.name) || rows.length < 2}
+                title={inUse(s._from ?? s.name) ? `${inUse(s._from ?? s.name)} לקוחות בסטטוס הזה` : "מחק"}
+                onClick={() => setList(rows.filter((_, j) => j !== i))}>✕</button>
+            </div>
+          ))}
+          <button className="link" onClick={() => setList([...rows, { name: "", color: "64748b" }])}>+ הוסף סטטוס</button>
+          <div className="row">
+            <button className="btn primary small" onClick={save}>שמור</button>
+            <button className="btn small" onClick={() => setList(null)}>ביטול</button>
+          </div>
+          <p className="muted small">שינוי שם מעביר אוטומטית את כל הלקוחות שבסטטוס. אי אפשר למחוק סטטוס שיש בו לקוחות.</p>
+        </div>
+      )}
+      {msg && <p className="muted small">{msg}</p>}
     </section>
   );
 }
