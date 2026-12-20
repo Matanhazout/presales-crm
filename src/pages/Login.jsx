@@ -2,11 +2,12 @@ import { useEffect, useState } from "react";
 import { authMessage, isSetUp, login, resetPassword, signUp } from "../db.js";
 
 export default function Login() {
-  const [mode, setMode] = useState("login"); // login | signup | reset
+  const [mode, setMode] = useState(() => (sessionStorage.getItem("crm-signup-error") ? "signup" : "login")); // login | signup | reset
   const [firstRun, setFirstRun] = useState(false);
   const [f, setF] = useState({ name: "", email: "", password: "", confirm: "" });
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
+  // a refused sign-up leaves its message here (this screen re-mounts meanwhile); cleared on the next action
+  const [error, setError] = useState(() => sessionStorage.getItem("crm-signup-error"));
   const [info, setInfo] = useState(null);
 
   useEffect(() => {
@@ -22,6 +23,7 @@ export default function Login() {
 
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const go = (m) => {
+    sessionStorage.removeItem("crm-signup-error");
     setMode(m);
     setError(null);
     setInfo(null);
@@ -29,6 +31,7 @@ export default function Login() {
 
   async function submit(e) {
     e.preventDefault();
+    sessionStorage.removeItem("crm-signup-error");
     setError(null);
     setInfo(null);
     if (mode === "signup") {
@@ -44,7 +47,7 @@ export default function Login() {
         setInfo("אם המייל רשום, נשלח אליו קישור לאיפוס סיסמה.");
       }
     } catch (err) {
-      setError(authMessage(err));
+      setError(err.code ? authMessage(err) : err.message);
     } finally {
       setBusy(false);
     }
@@ -62,7 +65,7 @@ export default function Login() {
           </div>
         )}
         {firstRun && <p className="muted">הגדרה ראשונה: המשתמש הראשון שנרשם הופך למנהל המערכת.</p>}
-        {mode === "signup" && !firstRun && <p className="muted small">אחרי ההרשמה, מנהל צריך לאשר את החשבון.</p>}
+        {mode === "signup" && !firstRun && <p className="muted small">ההרשמה פתוחה רק למי שהוזמן. הירשמו עם המייל שאליו קיבלתם את ההזמנה.</p>}
         {mode === "reset" && <p className="muted">נשלח לך קישור לאיפוס סיסמה במייל.</p>}
 
         <form onSubmit={submit}>

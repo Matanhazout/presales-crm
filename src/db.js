@@ -51,19 +51,41 @@ export const resetPassword = (email) => sendPasswordResetEmail(auth, email.trim(
 /** Is there already an admin? (decides whether sign-up makes the first admin) */
 export const isSetUp = async () => (await getDoc(doc(db, "meta", "setup"))).exists();
 
-/** Creates the account and its profile. First user ever → admin; everyone else → waits for approval. */
+/**
+ * Creates the account and its profile. The very first user ever → admin.
+ * Everyone else must have been invited (invites/{email}); the role comes from the invite.
+ * An email that wasn't invited is refused (and the half-created login is removed).
+ */
 export async function signUp(name, email, password) {
   const first = !(await isSetUp());
   const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  const em = cred.user.email.toLowerCase();
   const batch = writeBatch(db);
-  batch.set(doc(db, "users", cred.user.uid), {
-    name: name.trim().slice(0, 100),
-    email: cred.user.email,
-    role: first ? "admin" : "pending",
-    created_at: serverTimestamp(),
-  });
-  if (first) batch.set(doc(db, "meta", "setup"), { at: serverTimestamp() });
-  await batch.commit();
+  try {
+    let role = "admin";
+    if (!first) {
+      const inv = await getDoc(doc(db, "invites", em)).catch(() => null);
+      if (!inv?.exists() || inv.data().used_by) throw new Error("NOT_INVITED");
+      role = inv.data().role;
+      batch.update(doc(db, "invites", em), { used_by: cred.user.uid, used_at: serverTimestamp() });
+    }
+    batch.set(doc(db, "users", cred.user.uid), {
+      name: name.trim().slice(0, 100),
+      email: cred.user.email,
+      role,
+      created_at: serverTimestamp(),
+    });
+    if (first) batch.set(doc(db, "meta", "setup"), { at: serverTimestamp() });
+    await batch.commit();
+  } catch (e) {
+    await cred.user.delete().catch(() => signOut(auth));
+    const msg = e.message === "NOT_INVITED" || e.code === "permission-denied"
+      ? "המייל הזה לא הוזמן. רק מי שמנהל הזמין יכול ליצור משתמש."
+      : e.message;
+    // the login screen re-mounts while the half-created login is removed — keep the message for it
+    sessionStorage.setItem("crm-signup-error", msg);
+    throw new Error(msg);
+  }
 }
 
 /** Live profile of the signed-in user (role changes apply immediately). */
@@ -113,6 +135,20 @@ export async function renameStatus(list, oldName, newName, customers) {
     batch.update(doc(db, "customers", c.id), { status: newName.trim(), updated_at: serverTimestamp() });
   await batch.commit();
 }
+
+// ---------- invitations (admin) ----------
+export const watchInvites = (cb, onError) =>
+  onSnapshot(query(collection(db, "invites"), orderBy("created_at", "desc")), (s) => cb(s.docs.map(fromSnap)), onError);
+
+export async function createInvite(user, email, role) {
+  const em = email.trim().toLowerCase();
+  if (!/^[^@\s/]+@[^@\s/]+\.[^@\s/]+$/.test(em)) throw new Error("כתובת מייל לא תקינה");
+  await setDoc(doc(db, "invites", em), { email: em, role, created_by: user.id, created_at: serverTimestamp(), used_by: null, used_at: null });
+}
+export const deleteInvite = (email) => deleteDoc(doc(db, "invites", email));
+
+/** The site's address, for sharing with invited people. */
+export const siteLink = () => location.origin + location.pathname;
 
 // ---------- writes ----------
 function customerFields(form) {

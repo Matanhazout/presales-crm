@@ -1,8 +1,9 @@
 rules_version = '2';
 
 // Presales CRM security rules.
-// Roles (users/{uid}.role): pending → agent | admin ; disabled = blocked.
-// The very first user to sign up becomes admin (guarded by meta/setup).
+// Roles (users/{uid}.role): agent | admin ; disabled = blocked ; pending = legacy (waits for approval).
+// Sign-up is by invitation only: an admin adds invites/{email}; only that exact email can create a profile.
+// The very first user (no meta/setup yet) becomes admin.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -30,18 +31,47 @@ service cloud.firestore {
         && request.resource.data.list.size() > 0 && request.resource.data.list.size() <= 40;
     }
 
+    // ---------- invitations (document id = the invited email, lower-case) ----------
+    function inviteFor(email) { return /databases/$(database)/documents/invites/$(email); }
+
+    match /invites/{email} {
+      // Admins manage the list; a signed-in person may look up only the invite for their own email.
+      allow read: if admin() || (signedIn() && request.auth.token.email == email);
+      allow create: if admin()
+        && request.resource.data.keys().hasOnly(['email', 'role', 'created_by', 'created_at', 'used_by', 'used_at'])
+        && request.resource.data.email == email
+        && email.matches('[^@ /]+@[^@ /]+[.][^@ /]+') && email == email.lower() && email.size() <= 200
+        && request.resource.data.role in ['agent', 'admin']
+        && request.resource.data.created_by == request.auth.uid
+        && request.resource.data.created_at == request.time
+        && request.resource.data.used_by == null && request.resource.data.used_at == null;
+      // Redeeming: the invited person marks it used in the same write that creates their profile.
+      allow update: if signedIn()
+        && request.auth.token.email == email
+        && resource.data.used_by == null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used_by', 'used_at'])
+        && request.resource.data.used_by == request.auth.uid
+        && request.resource.data.used_at == request.time
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid));
+      allow delete: if admin();
+    }
+
     // ---------- users ----------
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || approved());
 
-      // Sign-up creates your own profile as "pending" — or as the first admin, together with meta/setup.
+      // A profile can only be created with an unused invite for exactly this email (the role comes from
+      // the invite) — or, once ever, as the first admin together with meta/setup. No other way in.
       allow create: if signedIn() && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['name', 'email', 'role', 'created_at'])
         && str(request.resource.data.name, 100)
         && request.resource.data.email == request.auth.token.email
         && request.resource.data.created_at == request.time
         && (
-          request.resource.data.role == 'pending'
+          (exists(inviteFor(request.auth.token.email))
+            && get(inviteFor(request.auth.token.email)).data.used_by == null
+            && getAfter(inviteFor(request.auth.token.email)).data.used_by == uid
+            && request.resource.data.role == get(inviteFor(request.auth.token.email)).data.role)
           || (request.resource.data.role == 'admin'
               && !exists(/databases/$(database)/documents/meta/setup)
               && existsAfter(/databases/$(database)/documents/meta/setup))

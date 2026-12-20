@@ -331,3 +331,14 @@ dl.facts { margin: 14px 0 12px; display: grid; grid-template-columns: repeat(aut
   .tabbar button:disabled { opacity: 0.35; }
   .tabbar .badge { position: absolute; top: 4px; inset-inline-end: calc(50% - 30px); font-style: normal; }
 }
+
+/* invitations */
+.invite-form { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.invite-form input { flex: 1 1 220px; margin: 0; }
+.invite-form select { width: auto; }
+.card h4 { margin: 12px 0 4px; font-size: 0.9rem; }
+.invite-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.invite-email { font-weight: 600; overflow-wrap: anywhere; }
+.share-invite { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 10px; margin: 6px 0 10px; }
+.share-invite p { margin: 0 0 8px; }
+.used-invites { margin-top: 10px; }

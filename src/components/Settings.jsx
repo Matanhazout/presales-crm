@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { logout, renameStatus, saveStatuses, setName, setRole } from "../db.js";
+import { useEffect, useState } from "react";
+import { createInvite, deleteInvite, logout, renameStatus, saveStatuses, setName, setRole, siteLink, watchInvites } from "../db.js";
 import { fmtDate, isClosed } from "../format.js";
 import InstallApp from "./InstallApp.jsx";
 
@@ -48,6 +48,8 @@ export default function Settings({ data, me }) {
         </section>
       )}
 
+      {isAdmin && <Invites me={me} team={data.team} />}
+
       <StatusManager data={data} />
 
       <section className="card">
@@ -83,7 +85,7 @@ export default function Settings({ data, me }) {
           </table>
         </div>
         {msg && <p className="muted">{msg}</p>}
-        {!isAdmin && <p className="muted small">משתמשים חדשים נרשמים בעצמם בדף הכניסה, ומנהל מאשר אותם.</p>}
+        {!isAdmin && <p className="muted small">משתמשים חדשים מצטרפים רק בהזמנה של מנהל.</p>}
       </section>
       </div>
     </div>
@@ -198,5 +200,104 @@ function StatusManager({ data }) {
       )}
       {msg && <p className="muted small">{msg}</p>}
     </section>
+  );
+}
+
+/** Admin: the list of invited emails. Only these emails can create a user. */
+function Invites({ me, team }) {
+  const [list, setList] = useState([]);
+  const [email, setEmail] = useState("");
+  const [role, setRoleSel] = useState("agent");
+  const [msg, setMsg] = useState(null);
+  const [share, setShare] = useState(null); // email to show share options for
+  useEffect(() => watchInvites(setList, (e) => setMsg(e.message)), []);
+  const nameOf = (uid) => team.find((u) => u.id === uid)?.name ?? "";
+
+  async function add(e) {
+    e.preventDefault();
+    setMsg(null);
+    try {
+      const em = email.trim().toLowerCase();
+      if (team.some((u) => u.email?.toLowerCase() === em)) throw new Error("למייל הזה כבר יש משתמש");
+      if (list.some((i) => i.email === em)) throw new Error("המייל הזה כבר ברשימת ההזמנות");
+      await createInvite(me, em, role);
+      setShare(em);
+      setEmail("");
+    } catch (e2) {
+      setMsg(e2.message);
+    }
+  }
+
+  const open = list.filter((i) => !i.used_by);
+  const used = list.filter((i) => i.used_by);
+
+  return (
+    <section className="card highlight">
+      <h3>הזמנות</h3>
+      <p className="muted small">
+        אי אפשר להירשם מבחוץ. רק מייל שהוספתם כאן יכול ליצור משתמש, ורק עם המייל הזה. ההרשאה (סוכן או מנהל) נקבעת כאן.
+      </p>
+      <form className="invite-form" onSubmit={add}>
+        <input dir="ltr" type="email" inputMode="email" placeholder="name@company.com" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        <select value={role} onChange={(e) => setRoleSel(e.target.value)}>
+          <option value="agent">סוכן</option>
+          <option value="admin">מנהל</option>
+        </select>
+        <button className="btn primary">הזמן</button>
+      </form>
+      {msg && <p className="error small">{msg}</p>}
+
+      {open.length > 0 && (
+        <>
+          <h4>הוזמנו, עוד לא הצטרפו ({open.length})</h4>
+          {open.map((i) => (
+            <div key={i.id}>
+              <div className="invite-row">
+                <span dir="ltr" className="invite-email">{i.email}</span>
+                <span className="muted small">{i.role === "admin" ? "מנהל" : "סוכן"} · {fmtDate(i.created_at)}</span>
+                <div className="spacer" />
+                <button className="link small" onClick={() => setShare(share === i.email ? null : i.email)}>שלח הזמנה</button>
+                <button className="link small danger" onClick={() => confirm(`לבטל את ההזמנה של ${i.email}?`) && deleteInvite(i.id)}>בטל</button>
+              </div>
+              {share === i.email && <ShareInvite email={i.email} onClose={() => setShare(null)} />}
+            </div>
+          ))}
+        </>
+      )}
+      {used.length > 0 && (
+        <details className="used-invites">
+          <summary className="muted small">הצטרפו ({used.length})</summary>
+          {used.map((i) => (
+            <div key={i.id} className="invite-row muted small">
+              <span dir="ltr">{i.email}</span> · {fmtDate(i.used_at)} {nameOf(i.used_by) && `(${nameOf(i.used_by)})`}
+            </div>
+          ))}
+        </details>
+      )}
+    </section>
+  );
+}
+
+/** Ready-made invitation message: the site link + "sign up with this email". */
+function ShareInvite({ email, onClose }) {
+  const link = siteLink();
+  const [copied, setCopied] = useState(false);
+  const text = `הוזמנת להצטרף ל-Presales CRM.\nכנסו לקישור, לחצו "יצירת משתמש" והירשמו עם המייל ${email}:\n${link}`;
+  const copy = async () => {
+    await navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+  return (
+    <div className="share-invite">
+      <p className="small pre">{text}</p>
+      <div className="row wrap">
+        <a className="btn small" href={`mailto:${email}?subject=${encodeURIComponent("הזמנה ל-Presales CRM")}&body=${encodeURIComponent(text)}`}>✉️ מייל</a>
+        <a className="btn small" target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(text)}`}>💬 WhatsApp</a>
+        <button className="btn small" onClick={copy}>{copied ? "✓ הועתק" : "📋 העתק"}</button>
+        <div className="spacer" />
+        <button className="link small" onClick={onClose}>סגור</button>
+      </div>
+    </div>
   );
 }
