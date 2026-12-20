@@ -2,6 +2,7 @@ import { useState } from "react";
 import { customerColor, daysSince, isClosed, nameFinder, statusColor } from "../format.js";
 import { openCustomer } from "../App.jsx";
 import InstallApp from "./InstallApp.jsx";
+import { contactsOf } from "../db.js";
 
 /** Right column: potential customers, most recently updated first. */
 export default function CustomerList({ data, me, selected }) {
@@ -13,7 +14,7 @@ export default function CustomerList({ data, me, selected }) {
     if (filter === "open" && isClosed(c.status)) return false;
     if (filter === "mine" && c.owner !== me.id) return false;
     if (data.statuses.some((s) => s.name === filter) && c.status !== filter) return false;
-    if (q && !`${c.company} ${c.contact_name ?? ""}`.toLowerCase().includes(q.toLowerCase())) return false;
+    if (q && !`${c.company} ${contactsOf(c).map((x) => `${x.name} ${x.phones.join(" ")} ${x.email}`).join(" ")}`.toLowerCase().includes(q.toLowerCase())) return false;
     return true;
   });
 

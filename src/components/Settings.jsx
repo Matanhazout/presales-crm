@@ -337,11 +337,11 @@ function FieldManager({ fields }) {
         <h3>שדות בכרטיס לקוח</h3>
         {!list && <button className="btn small" onClick={() => setList(fields.map((f) => ({ ...f })))}>{fields.length ? "עריכה" : "+ הוספת שדות"}</button>}
       </div>
-      <p className="muted small">שם החברה, איש קשר, טלפון, מייל, סוכן והערות קיימים תמיד. כאן מוסיפים עוד שדות משלכם, והם מופיעים בכל כרטיס.</p>
+      <p className="muted small">שם החברה, אנשי קשר (עם כמה טלפונים), סוכן והערות קיימים תמיד. כאן מוסיפים עוד שדות משלכם, והם מופיעים בכל כרטיס.</p>
       {!list ? (
         fields.length ? (
           <div className="status-chips">
-            {fields.map((f) => <span key={f.id} className="chip field-chip">{f.label} <span className="muted">· {FIELD_TYPES[f.type]}</span></span>)}
+            {fields.map((f) => <span key={f.id} className="chip field-chip">{f.label} <span className="muted">· {FIELD_TYPES[f.type]}{f.multi ? " · כמה ערכים" : ""}</span></span>)}
           </div>
         ) : (
           <p className="muted small">עוד אין שדות נוספים.</p>
@@ -355,6 +355,11 @@ function FieldManager({ fields }) {
                 <select value={f.type} onChange={(e) => edit(i, { type: e.target.value })}>
                   {Object.entries(FIELD_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                 </select>
+                {f.type !== "longtext" && (
+                  <label className="multi-check" title="אפשר למלא כמה ערכים בשדה הזה">
+                    <input type="checkbox" checked={!!f.multi} onChange={(e) => edit(i, { multi: e.target.checked })} /> כמה ערכים
+                  </label>
+                )}
                 <button className="link" disabled={i === 0} onClick={() => move(i, -1)} title="למעלה">▲</button>
                 <button className="link" disabled={i === rows.length - 1} onClick={() => move(i, 1)} title="למטה">▼</button>
                 <button className="link danger" onClick={() => setList(rows.filter((_, j) => j !== i))} title="הסר">✕</button>

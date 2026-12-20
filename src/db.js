@@ -151,8 +151,8 @@ export const deleteInvite = (email) => deleteDoc(doc(db, "invites", email));
 export const siteLink = () => location.origin + location.pathname;
 
 // ---------- custom card fields (defined by an admin) ----------
-// meta/fields.list = [{ id, label, type: text|longtext|number|date|phone|email|link|select, options?: [..] }]
-// A customer's values live in customers/{id}.extra = { [field id]: string }
+// meta/fields.list = [{ id, label, type: text|longtext|number|date|phone|email|link|select, options?: [..], multi?: bool }]
+// A customer's values live in customers/{id}.extra = { [field id]: string, or a list of strings when multi }
 export const FIELD_TYPES = {
   text: "טקסט", longtext: "טקסט ארוך", number: "מספר", date: "תאריך", phone: "טלפון", email: "מייל", link: "קישור", select: "בחירה מרשימה",
 };
@@ -166,23 +166,58 @@ export const saveFields = (list) =>
         id: f.id || `f${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
         label: f.label.trim().slice(0, 60),
         type: FIELD_TYPES[f.type] ? f.type : "text",
+        ...(f.multi && f.type !== "longtext" ? { multi: true } : {}),
         ...(f.type === "select" ? { options: (f.options ?? []).map((o) => o.trim().slice(0, 60)).filter(Boolean).slice(0, 40) } : {}),
       })),
   });
-const cleanExtra = (v, type) => clean(v == null ? "" : String(v), type === "longtext" ? 2000 : 300);
+/** Clean one custom-field value: a string, or (multi) a list of strings. Empty → null. */
+export function cleanExtra(v, def) {
+  if (def.multi) {
+    const arr = (Array.isArray(v) ? v : v == null || v === "" ? [] : [v]).map((x) => clean(String(x ?? ""), 300)).filter(Boolean).slice(0, 20);
+    return arr.length ? arr : null;
+  }
+  return clean(Array.isArray(v) ? v.join(", ") : v == null ? "" : String(v), def.type === "longtext" ? 2000 : 300);
+}
+const showExtra = (v) => (v == null ? "—" : Array.isArray(v) ? v.join(", ") : v);
+
+// ---------- contacts ----------
+// customers/{id}.contacts = [{ name, role, phones: [..], email }]. Older customers have only
+// contact_name / phone / email; those are read as one contact, and kept in step with the first contact.
+export const contactsOf = (c) =>
+  c?.contacts?.length
+    ? c.contacts
+    : c?.contact_name || c?.phone || c?.email
+      ? [{ name: c.contact_name ?? "", role: "", phones: c.phone ? [c.phone] : [], email: c.email ?? "" }]
+      : [];
+function cleanContacts(list = []) {
+  return list
+    .map((x) => ({
+      name: clean(x.name, 100) ?? "",
+      role: clean(x.role, 60) ?? "",
+      phones: (x.phones ?? []).map((p) => clean(p, 30)).filter(Boolean).slice(0, 10),
+      email: clean(x.email, 200) ?? "",
+    }))
+    .filter((x) => x.name || x.phones.length || x.email)
+    .slice(0, 20);
+}
+export const contactLine = (x) =>
+  [x.name || "ללא שם", x.role && `(${x.role})`, x.phones?.length && x.phones.join(", "), x.email].filter(Boolean).join(" · ");
 
 // ---------- writes ----------
 function customerFields(form, defs = []) {
   const extra = {};
   for (const f of defs) {
-    const v = cleanExtra(form.extra?.[f.id], f.type);
+    const v = cleanExtra(form.extra?.[f.id], f);
     if (v != null) extra[f.id] = v;
   }
+  const contacts = cleanContacts(form.contacts);
+  const first = contacts[0];
   return {
     company: clean(form.company, 200) ?? "",
-    contact_name: clean(form.contact_name, 100),
-    phone: clean(form.phone, 30),
-    email: clean(form.email, 200),
+    contacts,
+    contact_name: first?.name || null,
+    phone: first?.phones[0] || null,
+    email: first?.email || null,
     notes: clean(form.notes, 5000),
     owner: form.owner || null,
     extra,
@@ -222,12 +257,40 @@ export async function createCustomer(user, form, defs) {
   return ref.id;
 }
 
-export async function updateCustomer(customer, form, defs) {
+/** What changed in a customer's details, as readable lines for the history. */
+function detailChanges(before, after, defs, ownerName) {
+  const lines = [];
+  if (after.company !== before.company) lines.push(`שם חברה: ${after.company}`);
+  if ((after.owner ?? null) !== (before.owner ?? null)) lines.push(`סוכן: ${ownerName(after.owner)}`);
+  // contacts, matched by name
+  const key = (x, i) => (x.name || `#${i}`).trim().toLowerCase();
+  const was = new Map(contactsOf(before).map((x, i) => [key(x, i), x]));
+  const now = new Map(after.contacts.map((x, i) => [key(x, i), x]));
+  for (const [k, x] of now) {
+    if (!was.has(k)) lines.push(`איש קשר נוסף: ${contactLine(x)}`);
+    else if (contactLine(was.get(k)) !== contactLine(x)) lines.push(`איש קשר עודכן: ${contactLine(x)}`);
+  }
+  for (const [k, x] of was) if (!now.has(k)) lines.push(`איש קשר הוסר: ${x.name || contactLine(x)}`);
+  for (const f of defs) {
+    const a = cleanExtra(before.extra?.[f.id], f), b = after.extra[f.id] ?? null;
+    if (JSON.stringify(a) !== JSON.stringify(b)) lines.push(`${f.label}: ${showExtra(b)}`);
+  }
+  if ((after.notes ?? null) !== (before.notes ?? null)) lines.push(after.notes ? "הערות עודכנו" : "הערות נמחקו");
+  return lines;
+}
+
+/** Save edited customer details; what changed is logged as one update on the board and in the history. */
+export async function updateCustomer(user, customer, form, defs, ownerName = (x) => x) {
   const fields = customerFields(form, defs);
   if (!fields.company) throw new Error("שם חברה חובה");
+  const lines = detailChanges(customer, fields, defs, ownerName);
+  if (!lines.length) return;
   // keep values of fields that were removed from the list (they come back if the field is restored)
   const kept = Object.fromEntries(Object.entries(customer.extra ?? {}).filter(([k]) => !defs.some((f) => f.id === k)));
-  await updateDoc(doc(db, "customers", customer.id), { ...fields, extra: { ...kept, ...fields.extra }, updated_at: serverTimestamp() });
+  const batch = writeBatch(db);
+  batch.update(doc(db, "customers", customer.id), { ...fields, extra: { ...kept, ...fields.extra }, updated_at: serverTimestamp() });
+  logUpdate(batch, user, customer.id, fields.company, "edit", { text: ["עריכת פרטים:", ...lines.map((l) => `• ${l}`)].join("\n").slice(0, 2000) });
+  await batch.commit();
 }
 
 const FIELD_LABEL = { owner: "סוכן", contact_name: "איש קשר", phone: "טלפון", email: "מייל" };
@@ -246,10 +309,10 @@ export async function submitUpdate(user, customer, { text, status, fields = {}, 
     if (raw === undefined) continue;
     const def = k.startsWith("x:") ? defs.find((f) => f.id === k.slice(2)) : null;
     if (def) {
-      const v = cleanExtra(raw, def.type);
-      if ((customer.extra?.[def.id] ?? null) === v) continue;
+      const v = cleanExtra(raw, def);
+      if (JSON.stringify(cleanExtra(customer.extra?.[def.id], def)) === JSON.stringify(v)) continue;
       patch[`extra.${def.id}`] = v;
-      lines.push(`${def.label}: ${v ?? "—"}`);
+      lines.push(`${def.label}: ${showExtra(v)}`);
       continue;
     }
     const v = k === "owner" ? raw || null : clean(raw, 200);
@@ -265,7 +328,7 @@ export async function submitUpdate(user, customer, { text, status, fields = {}, 
     ...(statusChanged ? { status, status_changed_at: serverTimestamp() } : {}),
     updated_at: serverTimestamp(),
   });
-  const body = [t, ...lines.map((l) => `• ${l}`)].filter(Boolean).join("\n") || null;
+  const body = [t, ...lines.map((l) => `• ${l}`)].filter(Boolean).join("\n").slice(0, 2000) || null;
   logUpdate(batch, user, customer.id, customer.company, statusChanged ? "status" : t ? "note" : "edit", {
     from: statusChanged ? customer.status : null,
     to: statusChanged ? status : null,

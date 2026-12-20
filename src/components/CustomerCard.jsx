@@ -1,12 +1,16 @@
 import { useEffect, useState } from "react";
-import { createCustomer, deleteCustomer, deleteUpdate, editUpdate, submitUpdate, updateCustomer, watchCustomerUpdates } from "../db.js";
+import { contactsOf, createCustomer, deleteCustomer, deleteUpdate, editUpdate, submitUpdate, updateCustomer, watchCustomerUpdates } from "../db.js";
 import { customerColor, describeUpdate, fmtDate, fmtDateTime, nameFinder, statusColor } from "../format.js";
 import { openCustomer } from "../App.jsx";
 import StatusSelect from "./StatusSelect.jsx";
-import { FieldInput, fieldDisplay } from "./CustomField.jsx";
+import { AnyFieldInput, ContactsEditor, ContactsView, fieldDisplay } from "./CustomField.jsx";
 
-const FIELDS = ["company", "owner", "contact_name", "phone", "email", "notes"];
-const toForm = (c) => ({ ...Object.fromEntries(FIELDS.map((k) => [k, c?.[k] == null ? "" : String(c[k])])), extra: { ...(c?.extra ?? {}) } });
+const FIELDS = ["company", "owner", "notes"];
+const toForm = (c) => ({
+  ...Object.fromEntries(FIELDS.map((k) => [k, c?.[k] == null ? "" : String(c[k])])),
+  contacts: contactsOf(c).map((x) => ({ ...x, phones: x.phones.length ? [...x.phones] : [""] })),
+  extra: { ...(c?.extra ?? {}) },
+});
 
 /**
  * Middle column, one customer, top to bottom:
@@ -36,6 +40,8 @@ export default function CustomerCard({ id, data, me }) {
   if (!c) return <div className="empty"><p className="muted">הלקוח לא נמצא (אולי נמחק).</p></div>;
 
   const color = customerColor(c.id);
+  const contacts = contactsOf(c);
+  const firstPhone = contacts.find((x) => x.phones.length)?.phones[0];
 
   return (
     <div className="ccard">
@@ -60,10 +66,9 @@ export default function CustomerCard({ id, data, me }) {
           <DetailsForm data={data} me={me} customer={c} onDone={() => setEditing(false)} onCancel={() => setEditing(false)} />
         ) : (
           <>
+            <h4 className="sub-head">אנשי קשר</h4>
+            <ContactsView contacts={contacts} />
             <dl className="facts">
-              <Fact label="איש קשר" value={c.contact_name} />
-              <Fact label="טלפון" value={c.phone && <a dir="ltr" href={`tel:${c.phone}`}>{c.phone}</a>} />
-              <Fact label="מייל" value={c.email && <a dir="ltr" href={`mailto:${c.email}`}>{c.email}</a>} />
               <Fact label="סוכן אחראי" value={nameOf(c.owner)} />
               {data.fields.map((f) => (
                 <Fact key={f.id} label={f.label} value={fieldDisplay(f, c.extra?.[f.id])} wide={f.type === "longtext"} />
@@ -72,7 +77,7 @@ export default function CustomerCard({ id, data, me }) {
             </dl>
             <div className="row">
               <button className="btn small" onClick={() => setEditing(true)}>✎ עריכת פרטים</button>
-              {c.phone && <a className="btn small hide-lg" href={`tel:${c.phone}`}>📞 התקשר</a>}
+              {firstPhone && <a className="btn small hide-lg" href={`tel:${firstPhone}`}>📞 התקשר</a>}
             </div>
           </>
         )}
@@ -162,7 +167,7 @@ function Composer({ c, data, me }) {
               </label>
               {data.fields.map((f) => (
                 <label key={f.id} className={f.type === "longtext" ? "full" : ""}>{f.label}
-                  <FieldInput def={f} value={fields[`x:${f.id}`] ?? c.extra?.[f.id] ?? ""} onChange={(v) => setFields({ ...fields, [`x:${f.id}`]: v })} />
+                  <AnyFieldInput def={f} value={fields[`x:${f.id}`] ?? c.extra?.[f.id] ?? ""} onChange={(v) => setFields({ ...fields, [`x:${f.id}`]: v })} />
                 </label>
               ))}
             </div>
@@ -240,7 +245,7 @@ function DetailsForm({ data, me, customer, onDone, onCancel }) {
     setMsg(null);
     try {
       if (customer) {
-        await updateCustomer(customer, form, data.fields);
+        await updateCustomer(me, customer, form, data.fields, nameFinder(data.team));
         onDone();
       } else {
         onDone(await createCustomer(me, form, data.fields));
@@ -267,12 +272,13 @@ function DetailsForm({ data, me, customer, onDone, onCancel }) {
             {assignable.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
           </select>
         </label>
-        <label>איש קשר<input value={form.contact_name} onChange={set("contact_name")} /></label>
-        <label>טלפון<input dir="ltr" type="tel" inputMode="tel" value={form.phone} onChange={set("phone")} /></label>
-        <label>מייל<input dir="ltr" type="email" inputMode="email" value={form.email} onChange={set("email")} /></label>
+        <div className="full">
+          <span className="field-title">אנשי קשר</span>
+          <ContactsEditor value={form.contacts} onChange={(contacts) => setForm({ ...form, contacts })} />
+        </div>
         {data.fields.map((f) => (
           <label key={f.id} className={f.type === "longtext" ? "full" : ""}>{f.label}
-            <FieldInput def={f} value={form.extra[f.id]} onChange={(v) => setForm({ ...form, extra: { ...form.extra, [f.id]: v } })} />
+            <AnyFieldInput def={f} value={form.extra[f.id]} onChange={(v) => setForm({ ...form, extra: { ...form.extra, [f.id]: v } })} />
           </label>
         ))}
         {!customer && (
