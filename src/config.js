@@ -1,6 +1,8 @@
 // The private repository that stores the CRM data (customers = issues).
 // Set at build time with VITE_DATA_REPO, e.g. "Matanhazout/presales-crm-data".
 export const DATA_REPO = import.meta.env?.VITE_DATA_REPO || "Matanhazout/presales-crm-data";
+// The repository of this site; users.json (encrypted logins) lives here.
+export const SITE_REPO = import.meta.env?.VITE_SITE_REPO || "Matanhazout/presales-crm";
 
 export const STATUSES = [
   { name: "ליד חדש", color: "94a3b8" },

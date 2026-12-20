@@ -4,12 +4,12 @@ import { fmtDateTime, plain } from "../format.js";
 /** The team's updates board: status changes, new customers and notes, newest first. */
 export default function Updates({ data }) {
   const byNumber = new Map(data.customers.map((c) => [c.number, c]));
+  const nameOf = (u) => data.team.find((t) => t.username === u)?.name ?? u ?? "—";
   const items = [
     ...data.comments.map((c) => ({
       key: `c${c.id}`,
       at: c.created_at,
-      who: c.author,
-      avatar: c.avatar,
+      who: nameOf(c.author),
       number: c.number,
       kind: isStatusComment(c.body) ? "status" : "note",
       text: plain(c.body),
@@ -17,7 +17,7 @@ export default function Updates({ data }) {
     ...data.customers.map((c) => ({
       key: `i${c.number}`,
       at: c.created_at,
-      who: c.createdBy,
+      who: nameOf(c.createdBy),
       number: c.number,
       kind: "created",
       text: "לקוח חדש נפתח",

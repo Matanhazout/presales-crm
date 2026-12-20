@@ -19,7 +19,7 @@ export default function Board({ data, patchCustomer, remember, session }) {
 
   async function move(number, status) {
     const c = data.customers.find((x) => x.number === number);
-    if (!c || c.status === status || !session.canWrite) return;
+    if (!c || c.status === status) return;
     patchCustomer(number, { status, status_changed_at: new Date().toISOString() });
     try {
       remember(await changeStatus(c, status));
@@ -29,6 +29,7 @@ export default function Board({ data, patchCustomer, remember, session }) {
     }
   }
 
+  const nameOf = (u) => (u ? data.team.find((t) => t.username === u)?.name ?? u : "לא משויך");
   const columns = STATUSES.filter((s) => showClosed || !s.closed);
 
   return (
@@ -44,14 +45,14 @@ export default function Board({ data, patchCustomer, remember, session }) {
       <section className="toolbar">
         <select value={owner} onChange={(e) => setOwner(e.target.value)}>
           <option value="all">כל הסוכנים</option>
-          <option value={session.login}>הלקוחות שלי</option>
-          {data.team.filter((u) => u.login !== session.login).map((u) => <option key={u.login} value={u.login}>{u.login}</option>)}
+          <option value={session.username}>הלקוחות שלי</option>
+          {data.team.filter((u) => u.username !== session.username).map((u) => <option key={u.username} value={u.username}>{u.name}</option>)}
         </select>
         <label className="check">
           <input type="checkbox" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} /> הצג סגורים
         </label>
         <div className="spacer" />
-        {session.canWrite && <a className="btn primary" href="#/customers/new">+ לקוח חדש</a>}
+        <a className="btn primary" href="#/customers/new">+ לקוח חדש</a>
       </section>
 
       <section className="board">
@@ -75,15 +76,12 @@ export default function Board({ data, patchCustomer, remember, session }) {
                     key={c.number}
                     className="deal"
                     style={{ borderInlineStartColor: statusColor(name) }}
-                    draggable={session.canWrite}
+                    draggable
                     onDragStart={() => setDragNum(c.number)}
                   >
                     <a href={`#/customers/${c.number}`} className="deal-title">{c.company}</a>
                     <div className="row muted small">
-                      <span className="who">
-                        {c.ownerAvatar && <img src={c.ownerAvatar} alt="" className="avatar xs" />}
-                        {c.owner ?? "לא משויך"}
-                      </span>
+                      <span>{nameOf(c.owner)}</span>
                       <span>{fmtMoney(c.value)}</span>
                     </div>
                     {c.next_step && (
@@ -93,11 +91,9 @@ export default function Board({ data, patchCustomer, remember, session }) {
                     )}
                     <div className="row small">
                       <span className={!isClosed(c.status) && days >= STALE_DAYS ? "pill warn" : "muted"}>{days} ימים בשלב</span>
-                      {session.canWrite && (
-                        <select className="mini" value={c.status} onChange={(e) => move(c.number, e.target.value)} aria-label="שנה סטטוס">
-                          {STATUSES.map((s) => <option key={s.name}>{s.name}</option>)}
-                        </select>
-                      )}
+                      <select className="mini" value={c.status} onChange={(e) => move(c.number, e.target.value)} aria-label="שנה סטטוס">
+                        {STATUSES.map((s) => <option key={s.name}>{s.name}</option>)}
+                      </select>
                     </div>
                   </article>
                 );

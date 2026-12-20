@@ -1,18 +1,15 @@
 // Data layer: the CRM lives in GitHub Issues of a private repository.
 //   customer        = issue with the "לקוח" label
 //   status          = one "סטטוס: …" label (won/lost also close the issue)
-//   owner           = issue assignee (a GitHub user with access to the repo)
-//   notes & history = issue comments (status changes add a 🔄 comment, which also triggers GitHub notifications)
+//   owner, creator  = CRM usernames, kept in the fields JSON (agents have no GitHub accounts)
+//   notes & history = issue comments; each starts with a hidden <!-- crm-user:NAME --> marking the CRM author
 //   extra fields    = JSON kept in an HTML comment at the top of the issue body
 import { CUSTOMER_LABEL, DATA_REPO, STATUSES, STATUS_PREFIX } from "./config.js";
+import { getGithubKey, readSession } from "./session.js";
 
 const API = "https://api.github.com";
 const R = `/repos/${DATA_REPO}`;
-const TOKEN_KEY = "crm_github_token";
-
-export const getToken = () => localStorage.getItem(TOKEN_KEY);
-export const setToken = (t) => localStorage.setItem(TOKEN_KEY, t);
-export const clearToken = () => localStorage.removeItem(TOKEN_KEY);
+const me = () => readSession()?.username ?? null;
 
 export class GitHubError extends Error {
   constructor(status, message) {
@@ -21,7 +18,7 @@ export class GitHubError extends Error {
   }
 }
 
-async function request(path, { method = "GET", body, token = getToken() } = {}) {
+async function request(path, { method = "GET", body, token = getGithubKey() } = {}) {
   const res = await fetch(path.startsWith("http") ? path : API + path, {
     method,
     headers: {
@@ -52,25 +49,17 @@ async function getAll(path) {
   return out;
 }
 
-// ---------- session ----------
-/** Checks a token: returns the GitHub user and their permissions on the data repo. */
-export async function login(token) {
-  const user = await gh("/user", { token });
-  let repo;
+// ---------- access check ----------
+/** Verifies a GitHub key can read and write the data repo (used at first setup). */
+export async function checkKey(token) {
   try {
-    repo = await gh(R, { token });
+    const repo = await gh(R, { token });
+    if (!repo.permissions?.push) throw new GitHubError(403, "למפתח אין הרשאת כתיבה לריפו הנתונים");
   } catch (e) {
-    if (e.status === 404) throw new GitHubError(404, "NO_REPO_ACCESS");
+    if (e.status === 401) throw new GitHubError(401, "המפתח לא תקין או שפג תוקפו");
+    if (e.status === 404) throw new GitHubError(404, `למפתח אין גישה ל-${DATA_REPO}`);
     throw e;
   }
-  return {
-    login: user.login,
-    name: user.name || user.login,
-    avatar: user.avatar_url,
-    twoFactor: user.two_factor_authentication, // undefined when the token cannot see it
-    canWrite: !!repo.permissions?.push,
-    isAdmin: !!repo.permissions?.admin,
-  };
 }
 
 /** Creates the labels the CRM needs (first run, or after the status list changes). */
@@ -84,8 +73,9 @@ export async function ensureLabels() {
 }
 
 // ---------- customers ----------
-const FIELD_KEYS = ["contact_name", "phone", "email", "value", "next_step", "next_step_date", "notes", "status_changed_at"];
+const FIELD_KEYS = ["owner", "created_by", "contact_name", "phone", "email", "value", "next_step", "next_step_date", "notes", "status_changed_at"];
 const FIELD_LABELS = {
+  owner: "סוכן אחראי",
   contact_name: "איש קשר",
   phone: "טלפון",
   email: "מייל",
@@ -127,9 +117,6 @@ export function toCustomer(issue) {
     number: issue.number,
     company: issue.title,
     status: statusLabel ? statusLabel.slice(STATUS_PREFIX.length) : STATUSES[0].name,
-    owner: issue.assignees?.[0]?.login ?? null,
-    ownerAvatar: issue.assignees?.[0]?.avatar_url ?? null,
-    createdBy: issue.user?.login,
     created_at: issue.created_at,
     updated_at: issue.updated_at,
     url: issue.html_url,
@@ -137,6 +124,7 @@ export function toCustomer(issue) {
     ...Object.fromEntries(FIELD_KEYS.map((k) => [k, f[k] ?? null])),
     value: f.value != null && f.value !== "" ? Number(f.value) : null,
     status_changed_at: f.status_changed_at || issue.created_at,
+    createdBy: f.created_by ?? null,
   };
 }
 
@@ -162,9 +150,8 @@ export async function createCustomer(form) {
     method: "POST",
     body: {
       title: form.company.trim(),
-      body: writeBody({ ...form, status_changed_at: new Date().toISOString() }),
+      body: writeBody({ ...form, created_by: me(), status_changed_at: new Date().toISOString() }),
       labels: [CUSTOMER_LABEL, STATUS_PREFIX + status],
-      assignees: form.owner ? [form.owner] : [],
     },
   });
   if (isClosedStatus(status)) await gh(`${R}/issues/${issue.number}`, { method: "PATCH", body: stateFor(status) });
@@ -176,8 +163,7 @@ export async function updateCustomer(customer, form) {
     method: "PATCH",
     body: {
       title: form.company.trim(),
-      body: writeBody({ ...form, status_changed_at: customer.status_changed_at }),
-      assignees: form.owner ? [form.owner] : [],
+      body: writeBody({ ...form, created_by: customer.createdBy, status_changed_at: customer.status_changed_at }),
     },
   }));
 }
@@ -189,44 +175,37 @@ export async function changeStatus(customer, status) {
     method: "PATCH",
     body: {
       labels,
-      body: writeBody({ ...customer, status_changed_at: new Date().toISOString() }),
+      body: writeBody({ ...customer, created_by: customer.createdBy, status_changed_at: new Date().toISOString() }),
       ...stateFor(status),
     },
   });
   // The comment is the audit trail, and it is what makes GitHub send a push notification.
-  await gh(`${R}/issues/${customer.number}/comments`, {
-    method: "POST",
-    body: { body: `🔄 **שינוי סטטוס:** ${customer.status} ← **${status}**` },
-  });
+  await postComment(customer.number, `🔄 **שינוי סטטוס:** ${customer.status} ← **${status}**`);
   return toCustomer(issue);
 }
 
-export const addNote = (number, text) =>
-  gh(`${R}/issues/${number}/comments`, { method: "POST", body: { body: text } });
+// Every comment carries its CRM author (all writes go through one GitHub key).
+const AUTHOR_RE = /^<!-- crm-user:([^ ]+) -->\n?/;
+const postComment = (number, text) =>
+  gh(`${R}/issues/${number}/comments`, { method: "POST", body: { body: `<!-- crm-user:${me()} -->\n${text}` } });
+
+export const addNote = (number, text) => postComment(number, text);
+
+/** { author, text } of a comment, without the hidden author marker. */
+export function parseComment(c) {
+  const m = c.body?.match(AUTHOR_RE);
+  return { author: m ? m[1] : null, text: (c.body ?? "").replace(AUTHOR_RE, "") };
+}
 
 /** Latest comments across all customers, newest first (for the updates board). */
 export async function recentComments() {
   const list = await gh(`${R}/issues/comments?sort=created&direction=desc&per_page=100`);
-  return list.map((c) => ({
-    id: c.id,
-    number: Number(c.issue_url.split("/").pop()),
-    author: c.user?.login,
-    avatar: c.user?.avatar_url,
-    body: c.body,
-    created_at: c.created_at,
-    url: c.html_url,
-  }));
+  return list.map((c) => {
+    const { author, text } = parseComment(c);
+    return { id: c.id, number: Number(c.issue_url.split("/").pop()), author, body: text, created_at: c.created_at };
+  });
 }
 
 export const isStatusComment = (body) => body?.startsWith("🔄");
-
-// ---------- team ----------
-export const listCollaborators = () => getAll(`${R}/collaborators?per_page=100`);
-export const listInvitations = () => getAll(`${R}/invitations?per_page=100`);
-export const inviteCollaborator = (username) =>
-  gh(`${R}/collaborators/${encodeURIComponent(username)}`, { method: "PUT", body: { permission: "push" } });
-export const removeCollaborator = (username) =>
-  gh(`${R}/collaborators/${encodeURIComponent(username)}`, { method: "DELETE" });
-export const cancelInvitation = (id) => gh(`${R}/invitations/${id}`, { method: "DELETE" });
 
 export const repoUrl = `https://github.com/${DATA_REPO}`;

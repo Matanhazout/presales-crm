@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { STATUSES } from "../config.js";
-import { addNote, changeStatus, createCustomer, getCustomer, isStatusComment, updateCustomer } from "../github.js";
+import { addNote, changeStatus, createCustomer, getCustomer, isStatusComment, parseComment, updateCustomer } from "../github.js";
 import { daysSince, fmtMoney, plain } from "../format.js";
 import { Feed } from "./Updates.jsx";
 
@@ -10,7 +10,7 @@ const toForm = (c) => Object.fromEntries(FIELDS.map((k) => [k, c?.[k] == null ? 
 export default function CustomerPage({ id, data, remember, session }) {
   const isNew = id === "new";
   const [detail, setDetail] = useState(null); // { customer, comments }
-  const [form, setForm] = useState({ ...toForm(null), owner: session.login, status: STATUSES[0].name });
+  const [form, setForm] = useState({ ...toForm(null), owner: session.username, status: STATUSES[0].name });
   const [dirty, setDirty] = useState(false);
   const [note, setNote] = useState("");
   const [msg, setMsg] = useState(null);
@@ -28,7 +28,8 @@ export default function CustomerPage({ id, data, remember, session }) {
 
   if (!isNew && !detail) return <p className="muted">{msg ?? "טוען…"}</p>;
   const c = detail?.customer;
-  const ro = !session.canWrite;
+  const ro = false;
+  const nameOf = (u) => (u ? data.team.find((t) => t.username === u)?.name ?? u : "לא משויך");
 
   const set = (k) => (e) => {
     setDirty(true);
@@ -80,14 +81,11 @@ export default function CustomerPage({ id, data, remember, session }) {
 
   const feed = detail
     ? [
-        ...detail.comments.map((x) => ({
-          key: `c${x.id}`,
-          at: x.created_at,
-          who: x.user?.login,
-          kind: isStatusComment(x.body) ? "status" : "note",
-          text: plain(x.body),
-        })),
-        { key: "created", at: c.created_at, who: c.createdBy, kind: "created", text: "לקוח חדש נפתח" },
+        ...detail.comments.map((x) => {
+          const { author, text } = parseComment(x);
+          return { key: `c${x.id}`, at: x.created_at, who: nameOf(author), kind: isStatusComment(text) ? "status" : "note", text: plain(text) };
+        }),
+        { key: "created", at: c.created_at, who: nameOf(c.createdBy), kind: "created", text: "לקוח חדש נפתח" },
       ].sort((a, b) => b.at.localeCompare(a.at))
     : [];
 
@@ -100,10 +98,9 @@ export default function CustomerPage({ id, data, remember, session }) {
           <div className="row wrap">
             <h2>{c.company}</h2>
             <span className="muted">
-              {c.owner ?? "לא משויך"} · {fmtMoney(c.value)} · {daysSince(c.status_changed_at)} ימים בסטטוס
+              {nameOf(c.owner)} · {fmtMoney(c.value)} · {daysSince(c.status_changed_at)} ימים בסטטוס
             </span>
             <div className="spacer" />
-            <a href={c.url} target="_blank" rel="noreferrer" className="small">פתח ב-GitHub ↗</a>
           </div>
           <div className="path">
             {STATUSES.map((s, i) => {
@@ -127,7 +124,7 @@ export default function CustomerPage({ id, data, remember, session }) {
               <label>סוכן אחראי
                 <select value={form.owner} onChange={set("owner")}>
                   <option value="">לא משויך</option>
-                  {data.team.map((u) => <option key={u.login} value={u.login}>{u.login}</option>)}
+                  {data.team.map((u) => <option key={u.username} value={u.username}>{u.name}</option>)}
                 </select>
               </label>
               <label>איש קשר<input value={form.contact_name} onChange={set("contact_name")} /></label>

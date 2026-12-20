@@ -3,6 +3,7 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
+    paths-ignore: [users.json]
   workflow_dispatch:
 
 permissions:
@@ -31,6 +32,7 @@ jobs:
         env:
           # Repository variable DATA_REPO (Settings → Secrets and variables → Actions → Variables), e.g. owner/presales-crm-data
           VITE_DATA_REPO: ${{ vars.DATA_REPO }}
+          VITE_SITE_REPO: ${{ github.repository }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { fmtDate, fmtDateTime, fmtMoney, statusColor } from "../format.js";
 
-export default function Customers({ data, session }) {
+export default function Customers({ data }) {
+  const nameOf = (u) => (u ? data.team.find((t) => t.username === u)?.name ?? u : "—");
   const [q, setQ] = useState("");
   const list = data.customers.filter((c) =>
-    `${c.company} ${c.contact_name ?? ""} ${c.phone ?? ""} ${c.email ?? ""} ${c.owner ?? ""}`.toLowerCase().includes(q.toLowerCase()),
+    `${c.company} ${c.contact_name ?? ""} ${c.phone ?? ""} ${c.email ?? ""} ${nameOf(c.owner)}`.toLowerCase().includes(q.toLowerCase()),
   );
 
   return (
@@ -12,7 +13,7 @@ export default function Customers({ data, session }) {
       <section className="toolbar">
         <input placeholder="חיפוש לקוח…" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="spacer" />
-        {session.canWrite && <a className="btn primary" href="#/customers/new">+ לקוח חדש</a>}
+        <a className="btn primary" href="#/customers/new">+ לקוח חדש</a>
       </section>
       <div className="card table-wrap">
         <table>
@@ -25,7 +26,7 @@ export default function Customers({ data, session }) {
                 <td><strong>{c.company}</strong></td>
                 <td>{c.contact_name ?? "—"}</td>
                 <td><span className="pill" style={{ background: statusColor(c.status) + "22", color: statusColor(c.status) }}>{c.status}</span></td>
-                <td>{c.owner ?? "—"}</td>
+                <td>{nameOf(c.owner)}</td>
                 <td>{fmtMoney(c.value)}</td>
                 <td>{c.next_step ? `${c.next_step} (${fmtDate(c.next_step_date)})` : "—"}</td>
                 <td className="muted small">{fmtDateTime(c.updated_at)}</td>

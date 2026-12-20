@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { POLL_MS } from "./config.js";
-import { clearToken, ensureLabels, getToken, listCollaborators, listCustomers, login, recentComments, repoUrl } from "./github.js";
+import { ensureLabels, listCustomers, recentComments } from "./github.js";
+import { clearSession, loadUsers, readSession } from "./session.js";
 import { plain } from "./format.js";
 import Login from "./pages/Login.jsx";
 import Board from "./pages/Board.jsx";
@@ -22,26 +23,13 @@ function useRoute() {
 }
 
 export default function App() {
-  const [session, setSession] = useState(undefined); // undefined = checking, null = logged out
-
-  useEffect(() => {
-    const token = getToken();
-    if (!token) return setSession(null);
-    login(token)
-      .then(setSession)
-      .catch(() => {
-        clearToken();
-        setSession(null);
-      });
-  }, []);
-
-  if (session === undefined) return <p className="center muted">טוען…</p>;
+  const [session, setSession] = useState(readSession);
   if (!session) return <Login onLogin={setSession} />;
   return (
     <Shell
       session={session}
       onLogout={() => {
-        clearToken();
+        clearSession();
         setSession(null);
       }}
     />
@@ -76,8 +64,12 @@ function Shell({ session, onLogout }) {
 
   const refresh = useCallback(async () => {
     try {
-      const [fetched, comments, team] = await Promise.all([listCustomers(), recentComments(), listCollaborators().catch(() => [])]);
+      const [fetched, comments, { users }] = await Promise.all([listCustomers(), recentComments(), loadUsers(session.githubKey)]);
       setError(null);
+      // A user the admin removed is signed out on the next check.
+      if (!users.some((u) => u.username === session.username)) return onLogout();
+      const team = users.map(({ username, name, role }) => ({ username, name, role }));
+      const nameOf = (u) => team.find((t) => t.username === u)?.name ?? u ?? "—";
 
       const now = Date.now();
       const customers = [...fetched];
@@ -93,24 +85,24 @@ function Shell({ session, onLogout }) {
       const byNumber = new Map(customers.map((c) => [c.number, c]));
       if (seen.current) {
         for (const c of comments)
-          if (!seen.current.has(`c${c.id}`) && c.author !== session.login)
-            announce(`${byNumber.get(c.number)?.company ?? "לקוח"} · ${c.author}`, plain(c.body).slice(0, 140), c.number);
+          if (!seen.current.has(`c${c.id}`) && c.author !== session.username)
+            announce(`${byNumber.get(c.number)?.company ?? "לקוח"} · ${nameOf(c.author)}`, plain(c.body).slice(0, 140), c.number);
         for (const c of customers)
-          if (!seen.current.has(`i${c.number}`) && c.createdBy !== session.login)
-            announce(`לקוח חדש · ${c.createdBy}`, `${c.company} (${c.status})`, c.number);
+          if (!seen.current.has(`i${c.number}`) && c.createdBy !== session.username)
+            announce(`לקוח חדש · ${nameOf(c.createdBy)}`, `${c.company} (${c.status})`, c.number);
       }
       seen.current = new Set([...comments.map((c) => `c${c.id}`), ...customers.map((c) => `i${c.number}`)]);
 
       setData((d) => ({ customers, comments, team, version: d.version + 1 }));
     } catch (e) {
-      if (e.status === 401) onLogout();
+      if (e.status === 401) setError("מפתח הגישה ל-GitHub פג או בוטל. המנהל צריך לחדש אותו במסך משתמשים.");
       else setError(e.message);
     }
-  }, [announce, onLogout, session.login]);
+  }, [announce, onLogout, session.username, session.githubKey]);
 
   // First load (+ create labels once), then poll.
   useEffect(() => {
-    if (session.canWrite) ensureLabels().catch(() => {});
+    ensureLabels().catch(() => {});
     refresh();
     const t = setInterval(() => document.visibilityState === "visible" && refresh(), POLL_MS);
     const onFocus = () => refresh();
@@ -119,7 +111,7 @@ function Shell({ session, onLogout }) {
       clearInterval(t);
       removeEventListener("focus", onFocus);
     };
-  }, [refresh, session.canWrite]);
+  }, [refresh]);
 
   /** Optimistic local change (e.g. drag on the board) before the server confirms. */
   const patchCustomer = useCallback((number, patch) => {
@@ -161,7 +153,7 @@ function Shell({ session, onLogout }) {
           <a href="#/updates" className={page === "updates" ? "active" : ""}>
             עדכונים {unread > 0 && <span className="badge">{unread}</span>}
           </a>
-          <a href="#/users" className={page === "users" ? "active" : ""}>צוות</a>
+          <a href="#/users" className={page === "users" ? "active" : ""}>{session.isAdmin ? "משתמשים" : "צוות"}</a>
         </nav>
         <div className="spacer" />
         {notifyPerm === "default" && (
@@ -169,18 +161,10 @@ function Shell({ session, onLogout }) {
             🔔 הפעל התראות
           </button>
         )}
-        <a href={repoUrl} target="_blank" rel="noreferrer" className="muted small hide-sm">הנתונים ב-GitHub ↗</a>
-        <img src={session.avatar} alt="" className="avatar" title={session.login} />
+        <span className="muted small hide-sm">{session.name}</span>
         <button className="link" onClick={onLogout}>יציאה</button>
       </header>
 
-      {!session.canWrite && <div className="banner">יש לך הרשאת צפייה בלבד בריפו הנתונים.</div>}
-      {session.twoFactor === false && (
-        <div className="banner warn">
-          אין לך אימות דו-שלבי בחשבון GitHub.{" "}
-          <a href="https://github.com/settings/security" target="_blank" rel="noreferrer">הפעל עכשיו</a>
-        </div>
-      )}
       {error && <div className="banner warn">שגיאה בטעינה: {error}</div>}
 
       <main className="container">{content}</main>
