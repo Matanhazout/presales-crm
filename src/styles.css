@@ -369,3 +369,10 @@ dl.facts { margin: 14px 0 12px; display: grid; grid-template-columns: repeat(aut
 .multi-check { display: inline-flex; align-items: center; gap: 3px; font-size: 0.8rem; white-space: nowrap; margin: 0; }
 .multi-check input { width: auto; margin: 0; }
 .contacts-edit > .btn { align-self: flex-start; }
+
+/* extra bubbles editor */
+.more-edit { display: flex; flex-direction: column; gap: 6px; }
+.more-row { display: flex; gap: 6px; align-items: center; }
+.more-row input { margin: 0; flex: 2; min-width: 0; }
+.more-row .more-label { flex: 1.3; }
+.more-edit > .btn { align-self: flex-start; }

@@ -77,45 +77,27 @@ export function fieldDisplay(def, v) {
   }
 }
 
-const emptyContact = () => ({ name: "", role: "", phones: [""], email: "" });
-
-/** Edit the customer's contacts: any number of people, each with a role, several phones and an email. */
-export function ContactsEditor({ value, onChange }) {
-  const list = value.length ? value : [emptyContact()];
-  const set = (i, patch) => onChange(list.map((x, j) => (j === i ? { ...x, ...patch } : x)));
-  return (
-    <div className="contacts-edit">
-      {list.map((x, i) => (
-        <div key={i} className="contact-edit">
-          <div className="contact-edit-head">
-            <input placeholder="שם איש הקשר" value={x.name} onChange={(e) => set(i, { name: e.target.value })} />
-            <input placeholder="תפקיד (מנכ״ל, רכש…)" value={x.role} onChange={(e) => set(i, { role: e.target.value })} />
-            <button type="button" className="link danger" title="הסר איש קשר" onClick={() => onChange(list.filter((_, j) => j !== i))}>✕</button>
-          </div>
-          <MultiRows rows={x.phones?.length ? x.phones : [""]} add="+ טלפון נוסף" onChange={(phones) => set(i, { phones })}
-            render={(v, s) => <input dir="ltr" type="tel" inputMode="tel" placeholder="טלפון" value={v} onChange={(e) => s(e.target.value)} />} />
-          <input dir="ltr" type="email" inputMode="email" placeholder="מייל" value={x.email} onChange={(e) => set(i, { email: e.target.value })} />
-        </div>
-      ))}
-      <button type="button" className="btn small" onClick={() => onChange([...list, emptyContact()])}>+ איש קשר</button>
-    </div>
-  );
+/** Link for a free-text value: phone → call, email → mail, address → open. */
+export function smartValue(v) {
+  if (/^[+\d][\d\s\-()]{6,}$/.test(v)) return <a dir="ltr" href={`tel:${v.replace(/[^\d+]/g, "")}`}>{v}</a>;
+  if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return <a dir="ltr" href={`mailto:${v}`}>{v}</a>;
+  if (/^(https?:\/\/|www\.)\S+$/i.test(v)) return <a dir="ltr" href={/^https?:/i.test(v) ? v : `https://${v}`} target="_blank" rel="noreferrer">{v}</a>;
+  return v;
 }
 
-/** Contacts as shown on the card. */
-export function ContactsView({ contacts }) {
-  if (!contacts.length) return <p className="muted small">אין אנשי קשר עדיין</p>;
+/** Edit a customer's extra bubbles: a title and a value each, add / remove freely. */
+export function MoreEditor({ value, onChange }) {
+  const set = (i, patch) => onChange(value.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   return (
-    <ul className="contacts">
-      {contacts.map((x, i) => (
-        <li key={i}>
-          <div><strong>{x.name || "ללא שם"}</strong>{x.role && <span className="muted"> · {x.role}</span>}</div>
-          <div className="contact-links">
-            {x.phones.map((p) => <a key={p} dir="ltr" href={`tel:${p}`}>📞 {p}</a>)}
-            {x.email && <a dir="ltr" href={`mailto:${x.email}`}>✉ {x.email}</a>}
-          </div>
-        </li>
+    <div className="more-edit">
+      {value.map((x, i) => (
+        <div key={i} className="more-row">
+          <input className="more-label" placeholder="כותרת (טלפון נוסף, איש קשר נוסף…)" value={x.label} onChange={(e) => set(i, { label: e.target.value })} />
+          <input placeholder="ערך" value={x.value} onChange={(e) => set(i, { value: e.target.value })} />
+          <button type="button" className="link danger" title="הסר" onClick={() => onChange(value.filter((_, j) => j !== i))}>✕</button>
+        </div>
       ))}
-    </ul>
+      <button type="button" className="btn small" onClick={() => onChange([...value, { label: "", value: "" }])}>+ הוסף בועה</button>
+    </div>
   );
 }

@@ -337,7 +337,7 @@ function FieldManager({ fields }) {
         <h3>שדות בכרטיס לקוח</h3>
         {!list && <button className="btn small" onClick={() => setList(fields.map((f) => ({ ...f })))}>{fields.length ? "עריכה" : "+ הוספת שדות"}</button>}
       </div>
-      <p className="muted small">שם החברה, אנשי קשר (עם כמה טלפונים), סוכן והערות קיימים תמיד. כאן מוסיפים עוד שדות משלכם, והם מופיעים בכל כרטיס.</p>
+      <p className="muted small">שם החברה, איש קשר, טלפון, מייל, סוכן והערות קיימים תמיד. בועות נוספות ללקוח אחד מוסיפים ב"עריכת פרטים" בכרטיס. כאן מוסיפים עוד שדות משלכם, והם מופיעים בכל כרטיס.</p>
       {!list ? (
         fields.length ? (
           <div className="status-chips">

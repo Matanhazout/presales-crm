@@ -99,7 +99,7 @@ service cloud.firestore {
     // ---------- customers ----------
     function validCustomer(d) {
       return d.keys().hasOnly(['company', 'contact_name', 'phone', 'email', 'value', 'next_step', 'next_step_date',
-                               'notes', 'status', 'owner', 'created_by', 'created_at', 'updated_at', 'status_changed_at', 'extra', 'contacts'])
+                               'notes', 'status', 'owner', 'created_by', 'created_at', 'updated_at', 'status_changed_at', 'extra', 'contacts', 'more'])
         && str(d.company, 200) && d.company.size() > 0
         && optStr(d.get('contact_name', null), 100) && optStr(d.get('phone', null), 30) && optStr(d.get('email', null), 200)
         && (d.get('value', null) == null || d.get('value', null) is number)
@@ -107,6 +107,7 @@ service cloud.firestore {
         && str(d.status, 50) && optStr(d.get('owner', null), 128)
         && (!('extra' in d) || (d.extra is map && d.extra.size() <= 80))
         && (!('contacts' in d) || (d.contacts is list && d.contacts.size() <= 20))
+        && (!('more' in d) || (d.more is list && d.more.size() <= 30))
         && d.updated_at == request.time;
     }
 
