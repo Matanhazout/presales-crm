@@ -1,32 +1,35 @@
 import { useState } from "react";
-import { api, daysSince, fmtDate, fmtMoney, isClosed, isOverdue } from "../api.js";
-import { useData } from "../useData.js";
+import { STATUSES } from "../config.js";
+import { changeStatus } from "../github.js";
+import { daysSince, fmtDate, fmtMoney, isClosed, isOverdue, statusColor } from "../format.js";
 
 const STALE_DAYS = 14;
 
-export default function Board({ version }) {
-  const { data: statuses } = useData("/statuses");
-  const { data: customers, reload } = useData("/customers", version);
-  const { data: users } = useData("/users");
+export default function Board({ data, refresh, patchCustomer, session }) {
   const [owner, setOwner] = useState("all");
   const [showClosed, setShowClosed] = useState(false);
-  const [dragId, setDragId] = useState(null);
+  const [dragNum, setDragNum] = useState(null);
 
-  if (!statuses || !customers) return <p className="muted">טוען…</p>;
-
-  const list = customers.filter((c) => owner === "all" || String(c.owner_id) === owner);
+  const list = data.customers.filter((c) => owner === "all" || c.owner === owner);
   const open = list.filter((c) => !isClosed(c.status));
   const stale = open.filter((c) => daysSince(c.status_changed_at) >= STALE_DAYS);
   const late = open.filter((c) => isOverdue(c.next_step_date));
   const pipeline = open.reduce((s, c) => s + (c.value || 0), 0);
   const won = list.filter((c) => c.status === "נסגר – זכייה").length;
 
-  async function move(id, status) {
-    await api(`/customers/${id}`, { method: "PATCH", body: { status } });
-    reload();
+  async function move(number, status) {
+    const c = data.customers.find((x) => x.number === number);
+    if (!c || c.status === status || !session.canWrite) return;
+    patchCustomer(number, { status, status_changed_at: new Date().toISOString() });
+    try {
+      await changeStatus(c, status);
+    } catch (e) {
+      alert(`השינוי נכשל: ${e.message}`);
+    }
+    refresh();
   }
 
-  const columns = showClosed ? statuses : statuses.filter((s) => !isClosed(s));
+  const columns = STATUSES.filter((s) => showClosed || !s.closed);
 
   return (
     <>
@@ -41,35 +44,46 @@ export default function Board({ version }) {
       <section className="toolbar">
         <select value={owner} onChange={(e) => setOwner(e.target.value)}>
           <option value="all">כל הסוכנים</option>
-          {users?.map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>)}
+          <option value={session.login}>הלקוחות שלי</option>
+          {data.team.filter((u) => u.login !== session.login).map((u) => <option key={u.login} value={u.login}>{u.login}</option>)}
         </select>
         <label className="check">
           <input type="checkbox" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} /> הצג סגורים
         </label>
         <div className="spacer" />
-        <a className="btn primary" href="#/customers/new">+ לקוח חדש</a>
+        {session.canWrite && <a className="btn primary" href="#/customers/new">+ לקוח חדש</a>}
       </section>
 
       <section className="board">
-        {columns.map((status) => {
-          const col = list.filter((c) => c.status === status);
+        {columns.map(({ name }) => {
+          const col = list.filter((c) => c.status === name);
           return (
             <div
-              key={status}
+              key={name}
               className="column"
               onDragOver={(e) => e.preventDefault()}
-              onDrop={() => dragId && move(dragId, status)}
+              onDrop={() => dragNum && move(dragNum, name)}
             >
               <h3>
-                {status} <span className="muted">{col.length}</span>
+                <span><i className="dot" style={{ background: statusColor(name) }} /> {name}</span>
+                <span className="muted">{col.length}</span>
               </h3>
               {col.map((c) => {
                 const days = daysSince(c.status_changed_at);
                 return (
-                  <article key={c.id} className="deal" draggable onDragStart={() => setDragId(c.id)}>
-                    <a href={`#/customers/${c.id}`} className="deal-title">{c.company}</a>
+                  <article
+                    key={c.number}
+                    className="deal"
+                    style={{ borderInlineStartColor: statusColor(name) }}
+                    draggable={session.canWrite}
+                    onDragStart={() => setDragNum(c.number)}
+                  >
+                    <a href={`#/customers/${c.number}`} className="deal-title">{c.company}</a>
                     <div className="row muted small">
-                      <span>{c.owner_name ?? "לא משויך"}</span>
+                      <span className="who">
+                        {c.ownerAvatar && <img src={c.ownerAvatar} alt="" className="avatar xs" />}
+                        {c.owner ?? "לא משויך"}
+                      </span>
                       <span>{fmtMoney(c.value)}</span>
                     </div>
                     {c.next_step && (
@@ -79,9 +93,11 @@ export default function Board({ version }) {
                     )}
                     <div className="row small">
                       <span className={!isClosed(c.status) && days >= STALE_DAYS ? "pill warn" : "muted"}>{days} ימים בשלב</span>
-                      <select className="mini" value={c.status} onChange={(e) => move(c.id, e.target.value)} aria-label="שנה סטטוס">
-                        {statuses.map((s) => <option key={s}>{s}</option>)}
-                      </select>
+                      {session.canWrite && (
+                        <select className="mini" value={c.status} onChange={(e) => move(c.number, e.target.value)} aria-label="שנה סטטוס">
+                          {STATUSES.map((s) => <option key={s.name}>{s.name}</option>)}
+                        </select>
+                      )}
                     </div>
                   </article>
                 );

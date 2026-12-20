@@ -1,71 +1,100 @@
-import { useEffect, useState } from "react";
-import { api, daysSince, fmtMoney } from "../api.js";
-import { useData } from "../useData.js";
+import { useCallback, useEffect, useState } from "react";
+import { STATUSES } from "../config.js";
+import { addNote, changeStatus, createCustomer, getCustomer, isStatusComment, updateCustomer } from "../github.js";
+import { daysSince, fmtMoney, plain } from "../format.js";
 import { Feed } from "./Updates.jsx";
 
-const EMPTY = { company: "", contact_name: "", phone: "", email: "", owner_id: "", value: "", next_step: "", next_step_date: "", notes: "" };
+const FIELDS = ["company", "owner", "contact_name", "phone", "email", "value", "next_step", "next_step_date", "notes"];
+const toForm = (c) => Object.fromEntries(FIELDS.map((k) => [k, c?.[k] == null ? "" : String(c[k])]));
 
-export default function CustomerPage({ id, user, version }) {
+export default function CustomerPage({ id, data, refresh, session }) {
   const isNew = id === "new";
-  const { data, reload } = useData(isNew ? null : `/customers/${id}`, version);
-  const { data: statuses } = useData("/statuses");
-  const { data: users } = useData("/users");
-  const [form, setForm] = useState({ ...EMPTY, owner_id: String(user.id), status: "" });
+  const [detail, setDetail] = useState(null); // { customer, comments }
+  const [form, setForm] = useState({ ...toForm(null), owner: session.login, status: STATUSES[0].name });
+  const [dirty, setDirty] = useState(false);
   const [note, setNote] = useState("");
   const [msg, setMsg] = useState(null);
-  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState(false);
 
-  // Fill the form from the server, unless the user is mid-edit.
+  const load = useCallback(() => {
+    if (!isNew) getCustomer(id).then(setDetail).catch((e) => setMsg(e.message));
+  }, [id, isNew]);
+
+  // Reload when the app's poll sees changes.
+  useEffect(load, [load, data.version]);
   useEffect(() => {
-    if (data && !dirty) {
-      const c = data.customer;
-      setForm(Object.fromEntries(Object.keys(EMPTY).map((k) => [k, c[k] == null ? "" : String(c[k])])));
-    }
-  }, [data, dirty]);
+    if (detail && !dirty) setForm(toForm(detail.customer));
+  }, [detail, dirty]);
 
-  if (!isNew && !data) return <p className="muted">טוען…</p>;
-  const c = data?.customer;
+  if (!isNew && !detail) return <p className="muted">{msg ?? "טוען…"}</p>;
+  const c = detail?.customer;
+  const ro = !session.canWrite;
 
   const set = (k) => (e) => {
     setDirty(true);
     setForm({ ...form, [k]: e.target.value });
   };
 
-  async function save(e) {
-    e.preventDefault();
+  async function run(fn) {
+    setBusy(true);
     setMsg(null);
     try {
-      if (isNew) {
-        const r = await api("/customers", { method: "POST", body: form });
-        location.hash = `/customers/${r.id}`;
-      } else {
-        await api(`/customers/${id}`, { method: "PATCH", body: form });
-        setDirty(false);
-        setMsg("נשמר ✓");
-        reload();
-      }
-    } catch (err) {
-      setMsg(err.message);
+      await fn();
+    } catch (e) {
+      setMsg(e.message);
+    } finally {
+      setBusy(false);
     }
   }
 
-  async function changeStatus(status) {
-    await api(`/customers/${id}`, { method: "PATCH", body: { status } });
-    reload();
-  }
-
-  async function addNote(e) {
+  const save = (e) => {
     e.preventDefault();
-    await api(`/customers/${id}/notes`, { method: "POST", body: { text: note } });
-    setNote("");
-    reload();
-  }
+    run(async () => {
+      if (isNew) {
+        const number = await createCustomer(form);
+        await refresh();
+        location.hash = `/customers/${number}`;
+      } else {
+        await updateCustomer(c, form);
+        setDirty(false);
+        setMsg("נשמר ✓");
+        load();
+        refresh();
+      }
+    });
+  };
 
-  async function remove() {
-    if (!confirm(`למחוק את ${c.company}? אי אפשר לשחזר.`)) return;
-    await api(`/customers/${id}`, { method: "DELETE" });
-    location.hash = "/customers";
-  }
+  const setStatus = (status) =>
+    run(async () => {
+      await changeStatus(c, status);
+      load();
+      refresh();
+    });
+
+  const submitNote = (e) => {
+    e.preventDefault();
+    run(async () => {
+      await addNote(c.number, note);
+      setNote("");
+      load();
+      refresh();
+    });
+  };
+
+  const feed = detail
+    ? [
+        ...detail.comments.map((x) => ({
+          key: `c${x.id}`,
+          at: x.created_at,
+          who: x.user?.login,
+          kind: isStatusComment(x.body) ? "status" : "note",
+          text: plain(x.body),
+        })),
+        { key: "created", at: c.created_at, who: c.createdBy, kind: "created", text: "לקוח חדש נפתח" },
+      ].sort((a, b) => b.at.localeCompare(a.at))
+    : [];
+
+  const cur = STATUSES.findIndex((s) => s.name === c?.status);
 
   return (
     <div className="stack">
@@ -73,15 +102,18 @@ export default function CustomerPage({ id, user, version }) {
         <section className="card">
           <div className="row wrap">
             <h2>{c.company}</h2>
-            <span className="muted">{c.owner_name ?? "לא משויך"} · {fmtMoney(c.value)} · {daysSince(c.status_changed_at)} ימים בסטטוס</span>
+            <span className="muted">
+              {c.owner ?? "לא משויך"} · {fmtMoney(c.value)} · {daysSince(c.status_changed_at)} ימים בסטטוס
+            </span>
+            <div className="spacer" />
+            <a href={c.url} target="_blank" rel="noreferrer" className="small">פתח ב-GitHub ↗</a>
           </div>
           <div className="path">
-            {statuses?.map((s, i) => {
-              const cur = statuses.indexOf(c.status);
-              const state = s === c.status ? "current" : i < cur && !s.startsWith("נסגר") ? "done" : "";
+            {STATUSES.map((s, i) => {
+              const state = i === cur ? "current" : i < cur && !s.closed ? "done" : "";
               return (
-                <button key={s} className={`step ${state}`} disabled={s === c.status} onClick={() => changeStatus(s)}>
-                  {state === "done" && "✓ "}{s}
+                <button key={s.name} className={`step ${state}`} disabled={ro || busy || i === cur} onClick={() => setStatus(s.name)}>
+                  {state === "done" && "✓ "}{s.name}
                 </button>
               );
             })}
@@ -92,45 +124,47 @@ export default function CustomerPage({ id, user, version }) {
       <div className="grid">
         <section className="card">
           <h3>{isNew ? "לקוח חדש" : "פרטים"}</h3>
-          <form className="form" onSubmit={save}>
-            <label>שם חברה *<input value={form.company} onChange={set("company")} required /></label>
-            <label>סוכן אחראי
-              <select value={form.owner_id} onChange={set("owner_id")}>
-                <option value="">לא משויך</option>
-                {users?.filter((u) => u.active).map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>)}
-              </select>
-            </label>
-            <label>איש קשר<input value={form.contact_name} onChange={set("contact_name")} /></label>
-            <label>טלפון<input dir="ltr" type="tel" value={form.phone} onChange={set("phone")} /></label>
-            <label>מייל<input dir="ltr" type="email" value={form.email} onChange={set("email")} /></label>
-            <label>שווי משוער (₪)<input dir="ltr" type="number" min="0" value={form.value} onChange={set("value")} /></label>
-            {isNew && (
-              <label>סטטוס
-                <select value={form.status} onChange={set("status")}>
-                  {statuses?.map((s) => <option key={s}>{s}</option>)}
+          <form onSubmit={save}>
+            <fieldset disabled={ro || busy} className="form-inner">
+              <label>שם חברה *<input value={form.company} onChange={set("company")} required /></label>
+              <label>סוכן אחראי
+                <select value={form.owner} onChange={set("owner")}>
+                  <option value="">לא משויך</option>
+                  {data.team.map((u) => <option key={u.login} value={u.login}>{u.login}</option>)}
                 </select>
               </label>
-            )}
-            <label>הצעד הבא<input value={form.next_step} onChange={set("next_step")} /></label>
-            <label>תאריך לצעד הבא<input type="date" value={form.next_step_date} onChange={set("next_step_date")} /></label>
-            <label className="full">הערות<textarea rows={3} value={form.notes} onChange={set("notes")} /></label>
-            <div className="full row">
-              <button className="btn primary">{isNew ? "צור לקוח" : "שמור"}</button>
-              {msg && <span className="muted">{msg}</span>}
-              <div className="spacer" />
-              {!isNew && user.is_admin && <button type="button" className="link danger" onClick={remove}>מחק לקוח</button>}
-            </div>
+              <label>איש קשר<input value={form.contact_name} onChange={set("contact_name")} /></label>
+              <label>טלפון<input dir="ltr" type="tel" value={form.phone} onChange={set("phone")} /></label>
+              <label>מייל<input dir="ltr" type="email" value={form.email} onChange={set("email")} /></label>
+              <label>שווי משוער (₪)<input dir="ltr" type="number" min="0" value={form.value} onChange={set("value")} /></label>
+              {isNew && (
+                <label>סטטוס
+                  <select value={form.status} onChange={set("status")}>
+                    {STATUSES.map((s) => <option key={s.name}>{s.name}</option>)}
+                  </select>
+                </label>
+              )}
+              <label>הצעד הבא<input value={form.next_step} onChange={set("next_step")} /></label>
+              <label>תאריך לצעד הבא<input type="date" value={form.next_step_date} onChange={set("next_step_date")} /></label>
+              <label className="full">הערות<textarea rows={3} value={form.notes} onChange={set("notes")} /></label>
+              <div className="full row">
+                <button className="btn primary">{busy ? "שומר…" : isNew ? "צור לקוח" : "שמור"}</button>
+                {msg && <span className="muted">{msg}</span>}
+              </div>
+            </fieldset>
           </form>
         </section>
 
         {!isNew && (
           <section className="card">
             <h3>היסטוריה ועדכונים</h3>
-            <form onSubmit={addNote} className="stack">
-              <textarea rows={2} placeholder="מה קרה? שיחה, פגישה, מייל…" value={note} onChange={(e) => setNote(e.target.value)} required />
-              <button className="btn">הוסף עדכון</button>
-            </form>
-            <Feed updates={data.updates} />
+            {!ro && (
+              <form onSubmit={submitNote} className="stack">
+                <textarea rows={2} placeholder="מה קרה? שיחה, פגישה, מייל…" value={note} onChange={(e) => setNote(e.target.value)} required />
+                <button className="btn" disabled={busy}>הוסף עדכון</button>
+              </form>
+            )}
+            <Feed items={feed} />
           </section>
         )}
       </div>

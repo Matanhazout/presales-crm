@@ -1,32 +1,54 @@
-import { describeUpdate, fmtDateTime } from "../api.js";
-import { useData } from "../useData.js";
+import { isStatusComment } from "../github.js";
+import { fmtDateTime, plain } from "../format.js";
 
-/** The team's updates board: every status change, new customer and note, live. */
-export default function Updates({ version }) {
-  const { data } = useData("/updates", version);
-  if (!data) return <p className="muted">טוען…</p>;
+/** The team's updates board: status changes, new customers and notes, newest first. */
+export default function Updates({ data }) {
+  const byNumber = new Map(data.customers.map((c) => [c.number, c]));
+  const items = [
+    ...data.comments.map((c) => ({
+      key: `c${c.id}`,
+      at: c.created_at,
+      who: c.author,
+      avatar: c.avatar,
+      number: c.number,
+      kind: isStatusComment(c.body) ? "status" : "note",
+      text: plain(c.body),
+    })),
+    ...data.customers.map((c) => ({
+      key: `i${c.number}`,
+      at: c.created_at,
+      who: c.createdBy,
+      number: c.number,
+      kind: "created",
+      text: "לקוח חדש נפתח",
+    })),
+  ]
+    .filter((i) => byNumber.has(i.number))
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .slice(0, 150);
+
   return (
     <div className="card narrow">
       <h2>לוח עדכונים</h2>
-      <Feed updates={data} showCompany />
-      {!data.length && <p className="muted">עוד אין עדכונים</p>}
+      <Feed items={items} names={byNumber} />
+      {!items.length && <p className="muted">עוד אין עדכונים</p>}
     </div>
   );
 }
 
-export function Feed({ updates, showCompany }) {
+export function Feed({ items, names }) {
   return (
     <ol className="feed">
-      {updates.map((u) => (
-        <li key={u.id} className={`feed-${u.kind}`}>
+      {items.map((u) => (
+        <li key={u.key} className={`feed-${u.kind}`}>
           <div className="muted small">
-            {fmtDateTime(u.created_at)} · {u.user_name ?? "—"}
+            {fmtDateTime(u.at)} · {u.who ?? "—"}
           </div>
           <div>
-            {showCompany && (
-              <a href={`#/customers/${u.customer_id}`}><strong>{u.company}</strong>: </a>
+            {names && (
+              <a href={`#/customers/${u.number}`}><strong>{names.get(u.number)?.company}</strong>: </a>
             )}
-            <span className="pre">{describeUpdate(u)}</span>
+            <span className="pre">{u.text}</span>
           </div>
         </li>
       ))}

@@ -1,0 +1,16 @@
+import { STATUSES } from "./config.js";
+
+const dt = new Intl.DateTimeFormat("he-IL", { dateStyle: "short", timeStyle: "short" });
+const d = new Intl.DateTimeFormat("he-IL", { dateStyle: "short" });
+const money = new Intl.NumberFormat("he-IL", { style: "currency", currency: "ILS", maximumFractionDigits: 0 });
+
+export const fmtDateTime = (s) => (s ? dt.format(new Date(s)) : "—");
+export const fmtDate = (s) => (s ? d.format(new Date(s)) : "—");
+export const fmtMoney = (n) => (n == null || Number.isNaN(n) ? "—" : money.format(n));
+export const daysSince = (s) => Math.max(0, Math.floor((Date.now() - new Date(s).getTime()) / 86_400_000));
+export const isOverdue = (s) => !!s && s < new Date().toISOString().slice(0, 10);
+export const isClosed = (status) => !!STATUSES.find((x) => x.name === status)?.closed;
+export const statusColor = (status) => `#${STATUSES.find((x) => x.name === status)?.color ?? "94a3b8"}`;
+
+/** Comment text for the feed: strips the markdown bold we use in status comments. */
+export const plain = (s = "") => s.replace(/\*\*/g, "");
