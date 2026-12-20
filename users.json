@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "users": [
+    {
+      "username": "dana",
+      "name": "דנה",
+      "role": "agent",
+      "iterations": 600000,
+      "salt": "SqfVvDprgWbNpHb0QhI6IQ==",
+      "iv": "qcUArNEQRNEtg31V",
+      "data": "exJelJpxwDQCjpJWXu8anKOFs/ed7PUChiN7XWaSOOr74GNJahwEnFucIQ=="
+    },
+    {
+      "username": "admin",
+      "name": "מנהל",
+      "role": "admin",
+      "iterations": 600000,
+      "salt": "Zm8H9fL6YoBcCE/IZM62Ng==",
+      "iv": "IqujrfEnQfJ5pY5t",
+      "data": "LDfQF713s0AaJd8er/87WRLOSQozPKzL7PPR92/Ed0uTqBh/v6Hz30NI9w=="
+    }
+  ]
+}
