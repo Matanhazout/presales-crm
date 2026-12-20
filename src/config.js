@@ -1,8 +1,15 @@
-// The private repository that stores the CRM data (customers = issues).
-// Set at build time with VITE_DATA_REPO, e.g. "Matanhazout/presales-crm-data".
-export const DATA_REPO = import.meta.env?.VITE_DATA_REPO || "Matanhazout/presales-crm-data";
-// The repository of this site; users.json (encrypted logins) lives here.
-export const SITE_REPO = import.meta.env?.VITE_SITE_REPO || "Matanhazout/presales-crm";
+// Firebase project settings (Firebase console → Project settings → Your apps → Web app → Config).
+// These values are public by design; access is protected by firestore.rules.
+export const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyDmxEEqY7irApWYFNWVMCJ51Xv0CE-MZpI",
+  authDomain: "crm-pro-4120b.firebaseapp.com",
+  projectId: "crm-pro-4120b",
+  appId: "1:216625461836:web:e2256838d7f471d05712e9",
+};
+
+// Local testing against the Firebase emulators: run `npm run emulators` and open the site with ?emulator
+export const USE_EMULATOR =
+  typeof location !== "undefined" && location.hostname === "localhost" && new URLSearchParams(location.search).has("emulator");
 
 export const STATUSES = [
   { name: "ליד חדש", color: "94a3b8" },
@@ -15,7 +22,3 @@ export const STATUSES = [
   { name: "נסגר – זכייה", color: "22c55e", closed: true },
   { name: "נסגר – הפסד", color: "ef4444", closed: true },
 ];
-
-export const CUSTOMER_LABEL = "לקוח";
-export const STATUS_PREFIX = "סטטוס: ";
-export const POLL_MS = 30_000;

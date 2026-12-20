@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { fmtDate, fmtDateTime, fmtMoney, statusColor } from "../format.js";
+import { fmtDate, fmtDateTime, fmtMoney, nameFinder, statusColor } from "../format.js";
 
 export default function Customers({ data }) {
-  const nameOf = (u) => (u ? data.team.find((t) => t.username === u)?.name ?? u : "—");
+  const nameOf = nameFinder(data.team);
   const [q, setQ] = useState("");
   const list = data.customers.filter((c) =>
     `${c.company} ${c.contact_name ?? ""} ${c.phone ?? ""} ${c.email ?? ""} ${nameOf(c.owner)}`.toLowerCase().includes(q.toLowerCase()),
@@ -22,7 +22,7 @@ export default function Customers({ data }) {
           </thead>
           <tbody>
             {list.map((c) => (
-              <tr key={c.number} onClick={() => (location.hash = `/customers/${c.number}`)}>
+              <tr key={c.id} onClick={() => (location.hash = `/customers/${c.id}`)}>
                 <td><strong>{c.company}</strong></td>
                 <td>{c.contact_name ?? "—"}</td>
                 <td><span className="pill" style={{ background: statusColor(c.status) + "22", color: statusColor(c.status) }}>{c.status}</span></td>

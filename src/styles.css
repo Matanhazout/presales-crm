@@ -164,3 +164,11 @@ code { background: #f1f3f9; padding: 1px 5px; border-radius: 4px; }
   .topbar { flex-wrap: wrap; gap: 8px; }
   .toolbar input, .toolbar select { min-width: 0; flex: 1; }
 }
+
+/* ---------- login tabs / approvals ---------- */
+.tabs { display: flex; gap: 4px; background: #eef0f6; border-radius: 10px; padding: 4px; margin-bottom: 12px; }
+.tabs button { flex: 1; font: inherit; border: 0; background: none; padding: 8px; border-radius: 8px; cursor: pointer; color: var(--muted); }
+.tabs button.active { background: #fff; color: var(--text); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+.card.highlight { border-color: var(--primary); background: #f7f7ff; }
+.pending-row { padding: 8px 0; border-bottom: 1px solid var(--border); }
+.pending-row:last-child { border-bottom: 0; }

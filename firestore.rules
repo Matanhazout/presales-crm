@@ -1,0 +1,90 @@
+rules_version = '2';
+
+// Presales CRM security rules.
+// Roles (users/{uid}.role): pending → agent | admin ; disabled = blocked.
+// The very first user to sign up becomes admin (guarded by meta/setup).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function hasProfile() { return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)); }
+    function approved() { return hasProfile() && me().role in ['agent', 'admin']; }
+    function admin() { return hasProfile() && me().role == 'admin'; }
+    function str(v, max) { return v is string && v.size() <= max; }
+    function optStr(v, max) { return v == null || str(v, max); }
+
+    // ---------- first-run marker ----------
+    match /meta/setup {
+      allow read: if true; // the login page needs to know whether the system is set up
+      allow create: if signedIn()
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // ---------- users ----------
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || approved());
+
+      // Sign-up creates your own profile as "pending" — or as the first admin, together with meta/setup.
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'email', 'role', 'created_at'])
+        && str(request.resource.data.name, 100)
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.created_at == request.time
+        && (
+          request.resource.data.role == 'pending'
+          || (request.resource.data.role == 'admin'
+              && !exists(/databases/$(database)/documents/meta/setup)
+              && existsAfter(/databases/$(database)/documents/meta/setup))
+        );
+
+      // You may change your own name; an admin may change anyone's role/name (not their own role).
+      allow update: if signedIn() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'role'])
+        && str(request.resource.data.name, 100)
+        && (
+          (request.auth.uid == uid && request.resource.data.role == resource.data.role)
+          || (admin() && request.auth.uid != uid
+              && request.resource.data.role in ['pending', 'agent', 'admin', 'disabled'])
+        );
+      allow delete: if false;
+    }
+
+    // ---------- customers ----------
+    function validCustomer(d) {
+      return d.keys().hasOnly(['company', 'contact_name', 'phone', 'email', 'value', 'next_step', 'next_step_date',
+                               'notes', 'status', 'owner', 'created_by', 'created_at', 'updated_at', 'status_changed_at'])
+        && str(d.company, 200) && d.company.size() > 0
+        && optStr(d.contact_name, 100) && optStr(d.phone, 30) && optStr(d.email, 200)
+        && (d.value == null || d.value is number)
+        && optStr(d.next_step, 300) && optStr(d.next_step_date, 10) && optStr(d.notes, 5000)
+        && str(d.status, 50) && optStr(d.owner, 128)
+        && d.updated_at == request.time;
+    }
+
+    match /customers/{id} {
+      allow read: if approved();
+      allow create: if approved() && validCustomer(request.resource.data)
+        && request.resource.data.created_by == request.auth.uid
+        && request.resource.data.created_at == request.time;
+      allow update: if approved() && validCustomer(request.resource.data)
+        && request.resource.data.created_by == resource.data.created_by
+        && request.resource.data.created_at == resource.data.created_at;
+      allow delete: if admin();
+    }
+
+    // ---------- updates board (append-only log) ----------
+    match /updates/{id} {
+      allow read: if approved();
+      allow create: if approved()
+        && request.resource.data.keys().hasOnly(['customer_id', 'company', 'kind', 'from', 'to', 'text', 'by', 'by_name', 'at'])
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.at == request.time
+        && request.resource.data.kind in ['created', 'status', 'note']
+        && str(request.resource.data.customer_id, 128)
+        && str(request.resource.data.company, 200)
+        && optStr(request.resource.data.text, 2000);
+      allow update: if false;
+      allow delete: if admin();
+    }
+  }
+}

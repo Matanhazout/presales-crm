@@ -14,3 +14,11 @@ export const statusColor = (status) => `#${STATUSES.find((x) => x.name === statu
 
 /** Comment text for the feed: strips the markdown bold we use in status comments. */
 export const plain = (s = "") => s.replace(/\*\*/g, "");
+
+export function describeUpdate(u) {
+  if (u.kind === "created") return `לקוח חדש נפתח בסטטוס "${u.to}"`;
+  if (u.kind === "status") return `שינוי סטטוס: ${u.from} ← ${u.to}`;
+  return u.text ?? "";
+}
+
+export const nameFinder = (team) => (id) => (id ? team.find((t) => t.id === id)?.name ?? "—" : "לא משויך");

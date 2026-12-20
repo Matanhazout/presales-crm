@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { POLL_MS } from "./config.js";
-import { ensureLabels, listCustomers, recentComments } from "./github.js";
-import { clearSession, loadUsers, readSession } from "./session.js";
-import { plain } from "./format.js";
+import { logout, watchAuth, watchCustomers, watchProfile, watchUpdates, watchUsers } from "./db.js";
+import { describeUpdate } from "./format.js";
 import Login from "./pages/Login.jsx";
 import Board from "./pages/Board.jsx";
 import Customers from "./pages/Customers.jsx";
@@ -10,7 +8,7 @@ import CustomerPage from "./pages/CustomerPage.jsx";
 import Updates from "./pages/Updates.jsx";
 import Users from "./pages/Users.jsx";
 
-// Tiny hash router (works on GitHub Pages): #/board, #/customers, #/customers/12, #/updates, #/users
+// Tiny hash router (works on GitHub Pages): #/board, #/customers, #/customers/<id>, #/updates, #/users
 function useRoute() {
   const read = () => (location.hash.slice(1) || "/board").split("/").filter(Boolean);
   const [route, setRoute] = useState(read);
@@ -23,125 +21,105 @@ function useRoute() {
 }
 
 export default function App() {
-  const [session, setSession] = useState(readSession);
-  if (!session) return <Login onLogin={setSession} />;
+  const [authUser, setAuthUser] = useState(undefined); // undefined = checking
+  const [profile, setProfile] = useState(undefined);
+
+  useEffect(() => watchAuth((u) => setAuthUser(u ?? null)), []);
+  useEffect(() => {
+    if (!authUser) {
+      setProfile(authUser === null ? null : undefined);
+      return;
+    }
+    // The profile doc is written right after sign-up, so it may arrive a moment later.
+    return watchProfile(authUser.uid, (p) => setProfile(p), () => setProfile(null));
+  }, [authUser]);
+
+  if (authUser === undefined || (authUser && profile === undefined)) return <p className="center muted">טוען…</p>;
+  if (!authUser) return <Login />;
+  if (!profile) return <Waiting title="מכין את החשבון…" text="אם המסך הזה לא מתחלף, צאו והירשמו שוב." />;
+  if (profile.role === "pending")
+    return <Waiting title={`שלום ${profile.name}`} text="החשבון נוצר וממתין לאישור של מנהל. המסך יתעדכן אוטומטית כשתאושרו." />;
+  if (profile.role === "disabled") return <Waiting title="החשבון חסום" text="פנו למנהל המערכת." />;
+  return <Shell me={profile} />;
+}
+
+function Waiting({ title, text }) {
   return (
-    <Shell
-      session={session}
-      onLogout={() => {
-        clearSession();
-        setSession(null);
-      }}
-    />
+    <div className="center">
+      <div className="card auth">
+        <h1>Presales CRM</h1>
+        <h3>{title}</h3>
+        <p className="muted">{text}</p>
+        <button className="btn" onClick={logout}>יציאה</button>
+      </div>
+    </div>
   );
 }
 
-function Shell({ session, onLogout }) {
+function Shell({ me }) {
   const route = useRoute();
-  const [data, setData] = useState({ customers: null, comments: [], team: [], version: 0 });
+  const [customers, setCustomers] = useState(null);
+  const [updates, setUpdates] = useState([]);
+  const [team, setTeam] = useState([]);
   const [error, setError] = useState(null);
   const [toasts, setToasts] = useState([]);
   const [unread, setUnread] = useState(0);
   const [notifyPerm, setNotifyPerm] = useState(() => ("Notification" in window ? Notification.permission : "unsupported"));
-  const seen = useRef(null); // ids already shown, so only new activity pops up
-  // GitHub's issue list lags a few seconds behind writes. Keep our own recent writes
-  // and prefer them until the list catches up, so the board does not jump back.
-  const recent = useRef(new Map()); // number -> { customer, at }
+  const first = useRef(true);
 
-  const announce = useCallback((title, body, number) => {
-    const id = `${number}-${Date.now()}-${Math.random()}`;
-    setToasts((t) => [...t, { id, title, body, number }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 8000);
+  const announce = useCallback((u) => {
+    const title = `${u.company} · ${u.by_name}`;
+    const body = describeUpdate(u);
+    setToasts((t) => [...t, { id: u.id, title, body, customerId: u.customer_id }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== u.id)), 8000);
     setUnread((n) => n + 1);
     if ("Notification" in window && Notification.permission === "granted" && document.visibilityState !== "visible") {
-      const n = new Notification(title, { body, tag: `c${number}`, lang: "he", dir: "rtl" });
+      const n = new Notification(title, { body, tag: `c${u.customer_id}`, lang: "he", dir: "rtl" });
       n.onclick = () => {
         focus();
-        location.hash = `/customers/${number}`;
+        location.hash = `/customers/${u.customer_id}`;
       };
     }
   }, []);
 
-  const refresh = useCallback(async () => {
-    try {
-      const [fetched, comments, { users }] = await Promise.all([listCustomers(), recentComments(), loadUsers(session.githubKey)]);
-      setError(null);
-      // A user the admin removed is signed out on the next check.
-      if (!users.some((u) => u.username === session.username)) return onLogout();
-      const team = users.map(({ username, name, role }) => ({ username, name, role }));
-      const nameOf = (u) => team.find((t) => t.username === u)?.name ?? u ?? "—";
-
-      const now = Date.now();
-      const customers = [...fetched];
-      for (const [number, { customer, at }] of recent.current) {
-        const i = customers.findIndex((c) => c.number === number);
-        const caughtUp = i >= 0 && customers[i].updated_at >= customer.updated_at;
-        if (caughtUp || now - at > 60_000) recent.current.delete(number);
-        else if (i >= 0) customers[i] = customer;
-        else customers.unshift(customer);
-      }
-
-      // Detect activity by other people since the last check.
-      const byNumber = new Map(customers.map((c) => [c.number, c]));
-      if (seen.current) {
-        for (const c of comments)
-          if (!seen.current.has(`c${c.id}`) && c.author !== session.username)
-            announce(`${byNumber.get(c.number)?.company ?? "לקוח"} · ${nameOf(c.author)}`, plain(c.body).slice(0, 140), c.number);
-        for (const c of customers)
-          if (!seen.current.has(`i${c.number}`) && c.createdBy !== session.username)
-            announce(`לקוח חדש · ${nameOf(c.createdBy)}`, `${c.company} (${c.status})`, c.number);
-      }
-      seen.current = new Set([...comments.map((c) => `c${c.id}`), ...customers.map((c) => `i${c.number}`)]);
-
-      setData((d) => ({ customers, comments, team, version: d.version + 1 }));
-    } catch (e) {
-      if (e.status === 401) setError("מפתח הגישה ל-GitHub פג או בוטל. המנהל צריך לחדש אותו במסך משתמשים.");
-      else setError(e.message);
-    }
-  }, [announce, onLogout, session.username, session.githubKey]);
-
-  // First load (+ create labels once), then poll.
+  // Live data: Firestore pushes every change to every open browser instantly.
   useEffect(() => {
-    ensureLabels().catch(() => {});
-    refresh();
-    const t = setInterval(() => document.visibilityState === "visible" && refresh(), POLL_MS);
-    const onFocus = () => refresh();
-    addEventListener("focus", onFocus);
-    return () => {
-      clearInterval(t);
-      removeEventListener("focus", onFocus);
-    };
-  }, [refresh]);
-
-  /** Optimistic local change (e.g. drag on the board) before the server confirms. */
-  const patchCustomer = useCallback((number, patch) => {
-    setData((d) => ({ ...d, customers: d.customers?.map((c) => (c.number === number ? { ...c, ...patch } : c)) }));
-  }, []);
-
-  /** Records a customer as just written by us (see `recent`) and shows it right away. */
-  const remember = useCallback((customer) => {
-    recent.current.set(customer.number, { customer, at: Date.now() });
-    seen.current?.add(`i${customer.number}`);
-    setData((d) => {
-      const exists = d.customers?.some((c) => c.number === customer.number);
-      const customers = exists ? d.customers.map((c) => (c.number === customer.number ? customer : c)) : [customer, ...(d.customers ?? [])];
-      return { ...d, customers };
-    });
-  }, []);
+    const onErr = (e) => setError(e.message);
+    const offs = [
+      watchCustomers(setCustomers, onErr),
+      watchUsers(setTeam, onErr),
+      watchUpdates((list, snap) => {
+        setUpdates(list);
+        if (first.current) {
+          first.current = false;
+          return;
+        }
+        for (const ch of snap.docChanges())
+          if (ch.type === "added" && !ch.doc.metadata.hasPendingWrites) {
+            const u = list.find((x) => x.id === ch.doc.id);
+            if (u && u.by !== me.id) announce(u);
+          }
+      }, onErr),
+    ];
+    return () => offs.forEach((off) => off());
+  }, [announce, me.id]);
 
   const page = route[0];
   useEffect(() => {
     if (page === "updates") setUnread(0);
-  }, [page, data.version]);
+  }, [page, updates]);
 
-  const props = { data, refresh, patchCustomer, remember, session };
+  const data = { customers, updates, team };
+  const props = { data, me };
   let content;
-  if (!data.customers) content = <p className="muted">טוען נתונים מ-GitHub…</p>;
+  if (!customers) content = <p className="muted">טוען…</p>;
   else if (page === "customers" && route[1]) content = <CustomerPage key={route[1]} id={route[1]} {...props} />;
   else if (page === "customers") content = <Customers {...props} />;
   else if (page === "updates") content = <Updates {...props} />;
   else if (page === "users") content = <Users {...props} />;
   else content = <Board {...props} />;
+
+  const pending = team.filter((u) => u.role === "pending").length;
 
   return (
     <>
@@ -153,7 +131,10 @@ function Shell({ session, onLogout }) {
           <a href="#/updates" className={page === "updates" ? "active" : ""}>
             עדכונים {unread > 0 && <span className="badge">{unread}</span>}
           </a>
-          <a href="#/users" className={page === "users" ? "active" : ""}>{session.isAdmin ? "משתמשים" : "צוות"}</a>
+          <a href="#/users" className={page === "users" ? "active" : ""}>
+            {me.role === "admin" ? "משתמשים" : "צוות"}
+            {me.role === "admin" && pending > 0 && <span className="badge">{pending}</span>}
+          </a>
         </nav>
         <div className="spacer" />
         {notifyPerm === "default" && (
@@ -161,17 +142,17 @@ function Shell({ session, onLogout }) {
             🔔 הפעל התראות
           </button>
         )}
-        <span className="muted small hide-sm">{session.name}</span>
-        <button className="link" onClick={onLogout}>יציאה</button>
+        <span className="muted small hide-sm">{me.name}</span>
+        <button className="link" onClick={logout}>יציאה</button>
       </header>
 
-      {error && <div className="banner warn">שגיאה בטעינה: {error}</div>}
+      {error && <div className="banner warn">שגיאה: {error}</div>}
 
       <main className="container">{content}</main>
 
       <div className="toasts">
         {toasts.map((t) => (
-          <a key={t.id} className="toast" href={`#/customers/${t.number}`}>
+          <a key={t.id} className="toast" href={`#/customers/${t.customerId}`}>
             <strong>{t.title}</strong>
             <span>{t.body}</span>
           </a>

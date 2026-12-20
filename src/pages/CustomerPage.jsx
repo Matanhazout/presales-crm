@@ -1,35 +1,31 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { STATUSES } from "../config.js";
-import { addNote, changeStatus, createCustomer, getCustomer, isStatusComment, parseComment, updateCustomer } from "../github.js";
-import { daysSince, fmtMoney, plain } from "../format.js";
+import { addNote, changeStatus, createCustomer, deleteCustomer, updateCustomer, watchCustomerUpdates } from "../db.js";
+import { daysSince, fmtMoney, nameFinder } from "../format.js";
 import { Feed } from "./Updates.jsx";
 
 const FIELDS = ["company", "owner", "contact_name", "phone", "email", "value", "next_step", "next_step_date", "notes"];
 const toForm = (c) => Object.fromEntries(FIELDS.map((k) => [k, c?.[k] == null ? "" : String(c[k])]));
 
-export default function CustomerPage({ id, data, remember, session }) {
+export default function CustomerPage({ id, data, me }) {
   const isNew = id === "new";
-  const [detail, setDetail] = useState(null); // { customer, comments }
-  const [form, setForm] = useState({ ...toForm(null), owner: session.username, status: STATUSES[0].name });
+  const c = isNew ? null : data.customers.find((x) => x.id === id);
+  const [form, setForm] = useState(() => ({ ...toForm(c), owner: c ? c.owner ?? "" : me.id, status: STATUSES[0].name }));
   const [dirty, setDirty] = useState(false);
+  const [history, setHistory] = useState([]);
   const [note, setNote] = useState("");
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
+  const nameOf = nameFinder(data.team);
 
-  const load = useCallback(() => {
-    if (!isNew) getCustomer(id).then(setDetail).catch((e) => setMsg(e.message));
-  }, [id, isNew]);
+  useEffect(() => (isNew ? undefined : watchCustomerUpdates(id, setHistory, (e) => setMsg(e.message))), [id, isNew]);
 
-  // Reload when the app's poll sees changes.
-  useEffect(load, [load, data.version]);
+  // Keep the form in sync with live changes by others, unless I'm in the middle of editing.
   useEffect(() => {
-    if (detail && !dirty) setForm(toForm(detail.customer));
-  }, [detail, dirty]);
+    if (c && !dirty) setForm((f) => ({ ...f, ...toForm(c) }));
+  }, [c, dirty]);
 
-  if (!isNew && !detail) return <p className="muted">{msg ?? "טוען…"}</p>;
-  const c = detail?.customer;
-  const ro = false;
-  const nameOf = (u) => (u ? data.team.find((t) => t.username === u)?.name ?? u : "לא משויך");
+  if (!isNew && !c) return <p className="muted">הלקוח לא נמצא (אולי נמחק).</p>;
 
   const set = (k) => (e) => {
     setDirty(true);
@@ -52,44 +48,33 @@ export default function CustomerPage({ id, data, remember, session }) {
     e.preventDefault();
     run(async () => {
       if (isNew) {
-        const created = await createCustomer(form);
-        remember(created);
-        location.hash = `/customers/${created.number}`;
+        const newId = await createCustomer(me, form);
+        location.hash = `/customers/${newId}`;
       } else {
-        remember(await updateCustomer(c, form));
+        await updateCustomer(c.id, form);
         setDirty(false);
         setMsg("נשמר ✓");
-        load();
       }
     });
   };
 
-  const setStatus = (status) =>
-    run(async () => {
-      remember(await changeStatus(c, status));
-      load();
-    });
-
   const submitNote = (e) => {
     e.preventDefault();
     run(async () => {
-      await addNote(c.number, note);
+      await addNote(me, c, note);
       setNote("");
-      load();
     });
   };
 
-  const feed = detail
-    ? [
-        ...detail.comments.map((x) => {
-          const { author, text } = parseComment(x);
-          return { key: `c${x.id}`, at: x.created_at, who: nameOf(author), kind: isStatusComment(text) ? "status" : "note", text: plain(text) };
-        }),
-        { key: "created", at: c.created_at, who: nameOf(c.createdBy), kind: "created", text: "לקוח חדש נפתח" },
-      ].sort((a, b) => b.at.localeCompare(a.at))
-    : [];
+  const remove = () =>
+    confirm(`למחוק את ${c.company}? אי אפשר לשחזר.`) &&
+    run(async () => {
+      await deleteCustomer(c.id);
+      location.hash = "/customers";
+    });
 
   const cur = STATUSES.findIndex((s) => s.name === c?.status);
+  const assignable = data.team.filter((u) => u.role === "agent" || u.role === "admin");
 
   return (
     <div className="stack">
@@ -100,13 +85,12 @@ export default function CustomerPage({ id, data, remember, session }) {
             <span className="muted">
               {nameOf(c.owner)} · {fmtMoney(c.value)} · {daysSince(c.status_changed_at)} ימים בסטטוס
             </span>
-            <div className="spacer" />
           </div>
           <div className="path">
             {STATUSES.map((s, i) => {
               const state = i === cur ? "current" : i < cur && !s.closed ? "done" : "";
               return (
-                <button key={s.name} className={`step ${state}`} disabled={ro || busy || i === cur} onClick={() => setStatus(s.name)}>
+                <button key={s.name} className={`step ${state}`} disabled={busy || i === cur} onClick={() => run(() => changeStatus(me, c, s.name))}>
                   {state === "done" && "✓ "}{s.name}
                 </button>
               );
@@ -119,12 +103,12 @@ export default function CustomerPage({ id, data, remember, session }) {
         <section className="card">
           <h3>{isNew ? "לקוח חדש" : "פרטים"}</h3>
           <form onSubmit={save}>
-            <fieldset disabled={ro || busy} className="form-inner">
+            <fieldset disabled={busy} className="form-inner">
               <label>שם חברה *<input value={form.company} onChange={set("company")} required /></label>
               <label>סוכן אחראי
                 <select value={form.owner} onChange={set("owner")}>
                   <option value="">לא משויך</option>
-                  {data.team.map((u) => <option key={u.username} value={u.username}>{u.name}</option>)}
+                  {assignable.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
                 </select>
               </label>
               <label>איש קשר<input value={form.contact_name} onChange={set("contact_name")} /></label>
@@ -144,6 +128,8 @@ export default function CustomerPage({ id, data, remember, session }) {
               <div className="full row">
                 <button className="btn primary">{busy ? "שומר…" : isNew ? "צור לקוח" : "שמור"}</button>
                 {msg && <span className="muted">{msg}</span>}
+                <div className="spacer" />
+                {!isNew && me.role === "admin" && <button type="button" className="link danger" onClick={remove}>מחק לקוח</button>}
               </div>
             </fieldset>
           </form>
@@ -152,13 +138,11 @@ export default function CustomerPage({ id, data, remember, session }) {
         {!isNew && (
           <section className="card">
             <h3>היסטוריה ועדכונים</h3>
-            {!ro && (
-              <form onSubmit={submitNote} className="stack">
-                <textarea rows={2} placeholder="מה קרה? שיחה, פגישה, מייל…" value={note} onChange={(e) => setNote(e.target.value)} required />
-                <button className="btn" disabled={busy}>הוסף עדכון</button>
-              </form>
-            )}
-            <Feed items={feed} />
+            <form onSubmit={submitNote} className="stack">
+              <textarea rows={2} placeholder="מה קרה? שיחה, פגישה, מייל…" value={note} onChange={(e) => setNote(e.target.value)} required />
+              <button className="btn" disabled={busy}>הוסף עדכון</button>
+            </form>
+            <Feed updates={history} />
           </section>
         )}
       </div>

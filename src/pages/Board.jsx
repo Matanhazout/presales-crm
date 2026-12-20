@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { STATUSES } from "../config.js";
-import { changeStatus } from "../github.js";
-import { daysSince, fmtDate, fmtMoney, isClosed, isOverdue, statusColor } from "../format.js";
+import { changeStatus } from "../db.js";
+import { daysSince, fmtDate, fmtMoney, isClosed, isOverdue, nameFinder, statusColor } from "../format.js";
 
 const STALE_DAYS = 14;
 
-export default function Board({ data, patchCustomer, remember, session }) {
+export default function Board({ data, me }) {
   const [owner, setOwner] = useState("all");
   const [showClosed, setShowClosed] = useState(false);
-  const [dragNum, setDragNum] = useState(null);
+  const [dragId, setDragId] = useState(null);
 
   const list = data.customers.filter((c) => owner === "all" || c.owner === owner);
   const open = list.filter((c) => !isClosed(c.status));
@@ -17,19 +17,14 @@ export default function Board({ data, patchCustomer, remember, session }) {
   const pipeline = open.reduce((s, c) => s + (c.value || 0), 0);
   const won = list.filter((c) => c.status === "נסגר – זכייה").length;
 
-  async function move(number, status) {
-    const c = data.customers.find((x) => x.number === number);
+  // Firestore applies the change locally at once and syncs it to everyone.
+  function move(id, status) {
+    const c = data.customers.find((x) => x.id === id);
     if (!c || c.status === status) return;
-    patchCustomer(number, { status, status_changed_at: new Date().toISOString() });
-    try {
-      remember(await changeStatus(c, status));
-    } catch (e) {
-      patchCustomer(number, { status: c.status, status_changed_at: c.status_changed_at });
-      alert(`השינוי נכשל: ${e.message}`);
-    }
+    changeStatus(me, c, status).catch((e) => alert(`השינוי נכשל: ${e.message}`));
   }
 
-  const nameOf = (u) => (u ? data.team.find((t) => t.username === u)?.name ?? u : "לא משויך");
+  const nameOf = nameFinder(data.team);
   const columns = STATUSES.filter((s) => showClosed || !s.closed);
 
   return (
@@ -45,8 +40,8 @@ export default function Board({ data, patchCustomer, remember, session }) {
       <section className="toolbar">
         <select value={owner} onChange={(e) => setOwner(e.target.value)}>
           <option value="all">כל הסוכנים</option>
-          <option value={session.username}>הלקוחות שלי</option>
-          {data.team.filter((u) => u.username !== session.username).map((u) => <option key={u.username} value={u.username}>{u.name}</option>)}
+          <option value={me.id}>הלקוחות שלי</option>
+          {data.team.filter((u) => u.id !== me.id && u.role !== "pending").map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
         </select>
         <label className="check">
           <input type="checkbox" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} /> הצג סגורים
@@ -63,7 +58,7 @@ export default function Board({ data, patchCustomer, remember, session }) {
               key={name}
               className="column"
               onDragOver={(e) => e.preventDefault()}
-              onDrop={() => dragNum && move(dragNum, name)}
+              onDrop={() => dragId && move(dragId, name)}
             >
               <h3>
                 <span><i className="dot" style={{ background: statusColor(name) }} /> {name}</span>
@@ -73,13 +68,13 @@ export default function Board({ data, patchCustomer, remember, session }) {
                 const days = daysSince(c.status_changed_at);
                 return (
                   <article
-                    key={c.number}
+                    key={c.id}
                     className="deal"
                     style={{ borderInlineStartColor: statusColor(name) }}
                     draggable
-                    onDragStart={() => setDragNum(c.number)}
+                    onDragStart={() => setDragId(c.id)}
                   >
-                    <a href={`#/customers/${c.number}`} className="deal-title">{c.company}</a>
+                    <a href={`#/customers/${c.id}`} className="deal-title">{c.company}</a>
                     <div className="row muted small">
                       <span>{nameOf(c.owner)}</span>
                       <span>{fmtMoney(c.value)}</span>
@@ -91,7 +86,7 @@ export default function Board({ data, patchCustomer, remember, session }) {
                     )}
                     <div className="row small">
                       <span className={!isClosed(c.status) && days >= STALE_DAYS ? "pill warn" : "muted"}>{days} ימים בשלב</span>
-                      <select className="mini" value={c.status} onChange={(e) => move(c.number, e.target.value)} aria-label="שנה סטטוס">
+                      <select className="mini" value={c.status} onChange={(e) => move(c.id, e.target.value)} aria-label="שנה סטטוס">
                         {STATUSES.map((s) => <option key={s.name}>{s.name}</option>)}
                       </select>
                     </div>
