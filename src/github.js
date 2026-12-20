@@ -120,7 +120,7 @@ function writeBody(fields) {
   ].join("\n");
 }
 
-function toCustomer(issue) {
+export function toCustomer(issue) {
   const f = readFields(issue.body);
   const statusLabel = issue.labels.map((l) => l.name).find((n) => n.startsWith(STATUS_PREFIX));
   return {
@@ -168,24 +168,24 @@ export async function createCustomer(form) {
     },
   });
   if (isClosedStatus(status)) await gh(`${R}/issues/${issue.number}`, { method: "PATCH", body: stateFor(status) });
-  return issue.number;
+  return toCustomer(issue);
 }
 
 export async function updateCustomer(customer, form) {
-  await gh(`${R}/issues/${customer.number}`, {
+  return toCustomer(await gh(`${R}/issues/${customer.number}`, {
     method: "PATCH",
     body: {
       title: form.company.trim(),
       body: writeBody({ ...form, status_changed_at: customer.status_changed_at }),
       assignees: form.owner ? [form.owner] : [],
     },
-  });
+  }));
 }
 
 export async function changeStatus(customer, status) {
-  if (status === customer.status) return;
+  if (status === customer.status) return customer;
   const labels = customer.labels.filter((l) => !l.startsWith(STATUS_PREFIX)).concat(STATUS_PREFIX + status);
-  await gh(`${R}/issues/${customer.number}`, {
+  const issue = await gh(`${R}/issues/${customer.number}`, {
     method: "PATCH",
     body: {
       labels,
@@ -198,6 +198,7 @@ export async function changeStatus(customer, status) {
     method: "POST",
     body: { body: `🔄 **שינוי סטטוס:** ${customer.status} ← **${status}**` },
   });
+  return toCustomer(issue);
 }
 
 export const addNote = (number, text) =>

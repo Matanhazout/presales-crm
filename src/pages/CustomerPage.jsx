@@ -7,7 +7,7 @@ import { Feed } from "./Updates.jsx";
 const FIELDS = ["company", "owner", "contact_name", "phone", "email", "value", "next_step", "next_step_date", "notes"];
 const toForm = (c) => Object.fromEntries(FIELDS.map((k) => [k, c?.[k] == null ? "" : String(c[k])]));
 
-export default function CustomerPage({ id, data, refresh, session }) {
+export default function CustomerPage({ id, data, remember, session }) {
   const isNew = id === "new";
   const [detail, setDetail] = useState(null); // { customer, comments }
   const [form, setForm] = useState({ ...toForm(null), owner: session.login, status: STATUSES[0].name });
@@ -51,24 +51,22 @@ export default function CustomerPage({ id, data, refresh, session }) {
     e.preventDefault();
     run(async () => {
       if (isNew) {
-        const number = await createCustomer(form);
-        await refresh();
-        location.hash = `/customers/${number}`;
+        const created = await createCustomer(form);
+        remember(created);
+        location.hash = `/customers/${created.number}`;
       } else {
-        await updateCustomer(c, form);
+        remember(await updateCustomer(c, form));
         setDirty(false);
         setMsg("נשמר ✓");
         load();
-        refresh();
       }
     });
   };
 
   const setStatus = (status) =>
     run(async () => {
-      await changeStatus(c, status);
+      remember(await changeStatus(c, status));
       load();
-      refresh();
     });
 
   const submitNote = (e) => {
@@ -77,7 +75,6 @@ export default function CustomerPage({ id, data, refresh, session }) {
       await addNote(c.number, note);
       setNote("");
       load();
-      refresh();
     });
   };
 

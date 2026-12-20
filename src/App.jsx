@@ -56,6 +56,9 @@ function Shell({ session, onLogout }) {
   const [unread, setUnread] = useState(0);
   const [notifyPerm, setNotifyPerm] = useState(() => ("Notification" in window ? Notification.permission : "unsupported"));
   const seen = useRef(null); // ids already shown, so only new activity pops up
+  // GitHub's issue list lags a few seconds behind writes. Keep our own recent writes
+  // and prefer them until the list catches up, so the board does not jump back.
+  const recent = useRef(new Map()); // number -> { customer, at }
 
   const announce = useCallback((title, body, number) => {
     const id = `${number}-${Date.now()}-${Math.random()}`;
@@ -73,8 +76,18 @@ function Shell({ session, onLogout }) {
 
   const refresh = useCallback(async () => {
     try {
-      const [customers, comments, team] = await Promise.all([listCustomers(), recentComments(), listCollaborators().catch(() => [])]);
+      const [fetched, comments, team] = await Promise.all([listCustomers(), recentComments(), listCollaborators().catch(() => [])]);
       setError(null);
+
+      const now = Date.now();
+      const customers = [...fetched];
+      for (const [number, { customer, at }] of recent.current) {
+        const i = customers.findIndex((c) => c.number === number);
+        const caughtUp = i >= 0 && customers[i].updated_at >= customer.updated_at;
+        if (caughtUp || now - at > 60_000) recent.current.delete(number);
+        else if (i >= 0) customers[i] = customer;
+        else customers.unshift(customer);
+      }
 
       // Detect activity by other people since the last check.
       const byNumber = new Map(customers.map((c) => [c.number, c]));
@@ -113,12 +126,23 @@ function Shell({ session, onLogout }) {
     setData((d) => ({ ...d, customers: d.customers?.map((c) => (c.number === number ? { ...c, ...patch } : c)) }));
   }, []);
 
+  /** Records a customer as just written by us (see `recent`) and shows it right away. */
+  const remember = useCallback((customer) => {
+    recent.current.set(customer.number, { customer, at: Date.now() });
+    seen.current?.add(`i${customer.number}`);
+    setData((d) => {
+      const exists = d.customers?.some((c) => c.number === customer.number);
+      const customers = exists ? d.customers.map((c) => (c.number === customer.number ? customer : c)) : [customer, ...(d.customers ?? [])];
+      return { ...d, customers };
+    });
+  }, []);
+
   const page = route[0];
   useEffect(() => {
     if (page === "updates") setUnread(0);
   }, [page, data.version]);
 
-  const props = { data, refresh, patchCustomer, session };
+  const props = { data, refresh, patchCustomer, remember, session };
   let content;
   if (!data.customers) content = <p className="muted">טוען נתונים מ-GitHub…</p>;
   else if (page === "customers" && route[1]) content = <CustomerPage key={route[1]} id={route[1]} {...props} />;

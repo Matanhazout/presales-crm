@@ -5,7 +5,7 @@ import { daysSince, fmtDate, fmtMoney, isClosed, isOverdue, statusColor } from "
 
 const STALE_DAYS = 14;
 
-export default function Board({ data, refresh, patchCustomer, session }) {
+export default function Board({ data, patchCustomer, remember, session }) {
   const [owner, setOwner] = useState("all");
   const [showClosed, setShowClosed] = useState(false);
   const [dragNum, setDragNum] = useState(null);
@@ -22,11 +22,11 @@ export default function Board({ data, refresh, patchCustomer, session }) {
     if (!c || c.status === status || !session.canWrite) return;
     patchCustomer(number, { status, status_changed_at: new Date().toISOString() });
     try {
-      await changeStatus(c, status);
+      remember(await changeStatus(c, status));
     } catch (e) {
+      patchCustomer(number, { status: c.status, status_changed_at: c.status_changed_at });
       alert(`השינוי נכשל: ${e.message}`);
     }
-    refresh();
   }
 
   const columns = STATUSES.filter((s) => showClosed || !s.closed);
